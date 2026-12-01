@@ -41,18 +41,17 @@ visit after that takes up to a minute to load.
   on most home Wi-Fi but fail on many mobile networks and office Wi-Fi. The relay only
   forwards encrypted audio and video; it can't hear or see the call.
 
-  Recommended: **Cloudflare TURN**. It has relays in 300+ cities, so a call from the USA to
-  anywhere uses a nearby one, and the first 1,000 GB a month are free.
+  **No card needed: Metered Open Relay** (metered.ca/tools/openrelay). Sign up with an email,
+  open your TURN credentials, then in Render → **Environment** set:
+  - `TURN_URL`: every `turn:`/`turns:` address shown, comma-separated, no spaces
+  - `TURN_USERNAME` and `TURN_CREDENTIAL`: the username and password shown
 
-  1. Sign up at dash.cloudflare.com (free).
-  2. Go to **Realtime → TURN Server** (may be listed as *Calls* or *Realtime*), click
-     **Create**, give it a name, and copy the **Turn Token ID** and **API Token**.
-  3. In Render, open the service → **Environment**, add `CLOUDFLARE_TURN_KEY_ID` and
-     `CLOUDFLARE_TURN_API_TOKEN`, then save. Render redeploys by itself.
-  4. Check `https://<your-site>/config.json` shows `"relay":true`.
+  **Cloudflare TURN** (300+ cities, 1,000 GB/month free, asks for billing details): create a
+  TURN key under Realtime → TURN Server, then set `CLOUDFLARE_TURN_KEY_ID` and
+  `CLOUDFLARE_TURN_API_TOKEN` instead.
 
-  Any other TURN server with fixed credentials also works: set `TURN_URL`
-  (comma-separated `turn:`/`turns:` URLs), `TURN_USERNAME` and `TURN_CREDENTIAL`.
+  Check `https://<your-site>/config.json` shows `"relay":true`. During a call the radio's
+  screen shows **DIRECT** (peer to peer) or **RELAY** (through TURN) and the delay in ms.
 
 - `PORT` sets the listen port (default `3000`).
 
