@@ -20,7 +20,18 @@ npm start
 3. During the call you can mute, turn the camera on or off at any time, and on phones
    switch between the front and back camera with **Flip**.
 
-## Deploying
+## Put it online (free, about 2 minutes)
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/wvub/Connect)
+
+1. Click the button and sign in to Render with GitHub. The free plan is enough.
+2. Click **Apply**. Render reads `render.yaml`, installs and starts the app.
+3. Open the `https://connect-calls-xxxx.onrender.com` address it gives you and start a call.
+
+On the free plan the app sleeps after about 15 minutes with nobody using it. The first
+visit after that takes up to a minute to load.
+
+## Deploying elsewhere
 
 - **HTTPS is required.** Browsers only allow microphone access on `https://` sites (or `localhost`).
   Put the app behind a TLS proxy (Caddy, nginx), or use a host that provides HTTPS
