@@ -64,10 +64,25 @@
   let outputIndex = 0;
   let hintTimer = null;
 
+  const meterBars = Array.from(document.querySelectorAll("#meter i"));
+  const routeEl = $("route");
+  let statsTimer = null;
+
   const remoteAudioStream = new MediaStream();
   const remoteVideoStream = new MediaStream();
 
   // ---------- UI helpers ----------
+  // Buttons hold an icon and a label: change them without wiping the markup.
+  function setKey(btn, label, icon, pressed) {
+    const lbl = btn.querySelector(".lbl");
+    if (lbl) lbl.textContent = label;
+    if (icon) {
+      const use = btn.querySelector("use");
+      if (use) use.setAttribute("href", "#" + icon);
+    }
+    if (pressed !== undefined) btn.setAttribute("aria-pressed", String(pressed));
+  }
+
   const peerName = () => (myName === CALLER ? JOINER : CALLER);
 
   function setStatus(text, ledState) {
@@ -100,8 +115,8 @@
   // Otherwise they start a new call as Cookie.
   function setLobbyMode() {
     const joining = !!linkRoom;
-    videoCallBtn.textContent = joining ? "JOIN WITH VIDEO" : "VIDEO CALL";
-    voiceCallBtn.textContent = joining ? "JOIN WITH VOICE" : "VOICE CALL";
+    setKey(videoCallBtn, joining ? "Join with video" : "Start video call");
+    setKey(voiceCallBtn, joining ? "Join with voice" : "Start voice call");
     joinForm.hidden = joining;
     newCallBtn.hidden = !joining;
     channelEl.textContent = joining ? channelFor(linkRoom) : "--";
@@ -132,7 +147,7 @@
     localVideo.hidden = !camTrack;
     localVideo.srcObject = camTrack ? new MediaStream([camTrack]) : null;
     localVideo.classList.toggle("mirror", facingMode === "user");
-    cameraBtn.textContent = camTrack ? "CAM OFF" : "CAM ON";
+    setKey(cameraBtn, camTrack ? "Camera" : "Camera off", camTrack ? "i-cam" : "i-cam-off", !camTrack);
     flipBtn.hidden = !camTrack || !hasMultipleCameras;
   }
 
@@ -222,6 +237,48 @@
     updateLocalView();
   }
 
+  // ---------- Signal meter ----------
+  // Reads the active connection from getStats(): DIRECT (peer to peer) or
+  // RELAY (through TURN), plus round-trip time for the signal bars.
+  function setMeter(bars, route) {
+    meterBars.forEach((b, i) => b.classList.toggle("on", i < bars));
+    routeEl.textContent = route;
+  }
+
+  async function pollStats() {
+    if (!pc) return;
+    let stats;
+    try { stats = await pc.getStats(); } catch { return; }
+    let pair = null;
+    stats.forEach((r) => {
+      if (r.type === "transport" && r.selectedCandidatePairId) pair = stats.get(r.selectedCandidatePairId);
+    });
+    if (!pair) {
+      stats.forEach((r) => {
+        if (r.type === "candidate-pair" && r.nominated && r.state === "succeeded") pair = r;
+      });
+    }
+    if (!pair) return;
+    const local = stats.get(pair.localCandidateId);
+    const remote = stats.get(pair.remoteCandidateId);
+    const relayed = (local && local.candidateType === "relay") || (remote && remote.candidateType === "relay");
+    const rtt = pair.currentRoundTripTime;
+    const bars = rtt == null ? 3 : rtt < 0.15 ? 4 : rtt < 0.3 ? 3 : rtt < 0.6 ? 2 : 1;
+    setMeter(bars, (relayed ? "RELAY" : "DIRECT") + (rtt == null ? "" : ` ${Math.round(rtt * 1000)}MS`));
+  }
+
+  function startStats() {
+    clearInterval(statsTimer);
+    pollStats();
+    statsTimer = setInterval(pollStats, 2000);
+  }
+
+  function stopStats() {
+    clearInterval(statsTimer);
+    statsTimer = null;
+    setMeter(0, "P2P ENC");
+  }
+
   // ---------- Speaker ----------
   // Where the browser lets a page pick the audio output (Chrome, Edge,
   // Firefox on desktop and some Android phones), SPEAKER cycles through the
@@ -255,15 +312,13 @@
     }
     soundOn = !soundOn;
     remoteAudio.muted = !soundOn;
-    speakerBtn.textContent = soundOn ? "SPEAKER" : "SPKR OFF";
-    speakerBtn.setAttribute("aria-pressed", String(!soundOn));
+    setKey(speakerBtn, soundOn ? "Speaker" : "Sound off", soundOn ? "i-speaker" : "i-speaker-off", !soundOn);
   }
 
   function resetSpeaker() {
     soundOn = true;
     remoteAudio.muted = false;
-    speakerBtn.textContent = "SPEAKER";
-    speakerBtn.setAttribute("aria-pressed", "false");
+    setKey(speakerBtn, "Speaker", "i-speaker", false);
   }
 
   // ---------- Signaling ----------
@@ -405,6 +460,7 @@
         case "connected":
           clearTimeout(connectTimer);
           setStatus("On air", "on");
+          startStats();
           setHint("");
           startTimer();
           signal({ type: "video", on: !!camTrack });
@@ -461,6 +517,7 @@
 
   function closePeerConnection() {
     clearTimeout(connectTimer);
+    stopStats();
     if (pc) {
       pc.ontrack = pc.onicecandidate = pc.onnegotiationneeded = pc.onconnectionstatechange = null;
       pc.close();
@@ -535,8 +592,7 @@
     for (const t of [micTrack, camTrack]) if (t) t.stop();
     micTrack = camTrack = null;
     updateLocalView();
-    muteBtn.setAttribute("aria-pressed", "false");
-    muteBtn.textContent = "MUTE";
+    setKey(muteBtn, "Mute", "i-mic", false);
     resetSpeaker();
     showLobby();
   }
@@ -569,15 +625,14 @@
       linkInput.select();
       document.execCommand("copy");
     }
-    $("copyBtn").textContent = "COPIED";
-    setTimeout(() => ($("copyBtn").textContent = "COPY"), 1500);
+    setKey($("copyBtn"), "Copied");
+    setTimeout(() => setKey($("copyBtn"), "Copy"), 1500);
   });
 
   muteBtn.addEventListener("click", () => {
     if (!micTrack) return;
     micTrack.enabled = !micTrack.enabled;
-    muteBtn.setAttribute("aria-pressed", String(!micTrack.enabled));
-    muteBtn.textContent = micTrack.enabled ? "MUTE" : "UNMUTE";
+    setKey(muteBtn, micTrack.enabled ? "Mute" : "Unmute", micTrack.enabled ? "i-mic" : "i-mic-off", !micTrack.enabled);
   });
 
   cameraBtn.addEventListener("click", () => setCamera(!camTrack));

@@ -3,25 +3,49 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1c1d22">
+  <meta name="theme-color" content="#141519">
+  <meta name="description" content="Private peer-to-peer voice and video calls in your browser.">
   <title>Connect T-2</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='6' width='20' height='24' rx='6' fill='%23f26a1e'/%3E%3Crect x='19' y='1' width='3' height='7' rx='1.5' fill='%23333'/%3E%3Crect x='9' y='10' width='14' height='6' rx='1.5' fill='%23c4d6a0'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Share+Tech+Mono&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="radio" id="card">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+      <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M15 10V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 5.1 2.1M5 11a7 7 0 0 0 11.5 5.4M19 11a7 7 0 0 1-.6 2.8M12 18v3M3 3l18 18"/></symbol>
+      <symbol id="i-cam" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></symbol>
+      <symbol id="i-cam-off" viewBox="0 0 24 24"><path d="M16 10l5-3v10l-5-3M14 18H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h1M10 6h4a2 2 0 0 1 2 2v4M3 3l18 18"/></symbol>
+      <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></symbol>
+      <symbol id="i-speaker-off" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 5M22 9l-5 5"/></symbol>
+      <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M20 4v5h-5M4 20v-5h5"/></symbol>
+      <symbol id="i-end" viewBox="0 0 24 24"><path d="M3 14c5-4 13-4 18 0l-2 3-4-1v-2a9 9 0 0 0-6 0v2l-4 1z"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+    </defs>
+  </svg>
+
+  <main class="radio">
     <div class="antenna" aria-hidden="true"></div>
     <div class="body">
       <header class="top">
-        <span>CONNECT T-2</span>
+        <span class="brand">CONNECT <b>T-2</b></span>
         <span class="led" id="led" aria-hidden="true"></span>
       </header>
 
       <div class="lcd-frame">
         <div class="lcd" role="status" aria-live="polite">
-          <div class="lcd-row small"><span>CH <span id="channel">--</span></span><span>P2P ENC</span></div>
+          <div class="lcd-row small">
+            <span>CH <span id="channel">--</span></span>
+            <span class="meter" id="meter">
+              <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+              <span id="route">P2P ENC</span>
+            </span>
+          </div>
           <div class="lcd-name" id="peerName">READY</div>
           <div class="lcd-row small"><span id="status">Pick a call</span><span id="timer">00:00</span></div>
         </div>
@@ -32,14 +56,14 @@
       <section id="lobby" class="lobby">
         <div class="grille" aria-hidden="true"></div>
         <div class="stack">
-          <button id="videoCallBtn" class="key primary">VIDEO CALL</button>
-          <button id="voiceCallBtn" class="key">VOICE CALL</button>
+          <button id="videoCallBtn" class="cta primary"><svg><use href="#i-cam"/></svg><span class="lbl">Start video call</span></button>
+          <button id="voiceCallBtn" class="cta"><svg><use href="#i-phone"/></svg><span class="lbl">Start voice call</span></button>
         </div>
         <form id="joinForm" class="join">
-          <label for="roomInput" class="label">Got a link from Cookie? Paste it here</label>
+          <label for="roomInput" class="label">Have a link from Cookie? Paste it here</label>
           <div class="row">
             <input id="roomInput" placeholder="Link or room code" autocomplete="off" maxlength="200" required>
-            <button type="submit" class="key small">JOIN</button>
+            <button type="submit" class="pill">Join</button>
           </div>
           <label class="check"><input type="checkbox" id="joinCamera" checked> Join with camera on</label>
         </form>
@@ -61,20 +85,24 @@
           <label for="linkInput" class="label">Send this link to Biscuit</label>
           <div class="row">
             <input id="linkInput" readonly>
-            <button id="copyBtn" type="button" class="key small">COPY</button>
+            <button id="copyBtn" type="button" class="pill"><svg><use href="#i-copy"/></svg><span class="lbl">Copy</span></button>
           </div>
         </div>
 
         <div class="controls">
-          <button id="muteBtn" type="button" class="key dark" aria-pressed="false">MUTE</button>
-          <button id="cameraBtn" type="button" class="key dark" aria-pressed="false">CAM ON</button>
-          <button id="speakerBtn" type="button" class="key dark" aria-pressed="false">SPEAKER</button>
-          <button id="flipBtn" type="button" class="key dark" hidden>FLIP</button>
-          <button id="hangupBtn" type="button" class="key danger">OVER</button>
+          <button id="muteBtn" type="button" class="key" aria-pressed="false"><span class="cap"><svg><use href="#i-mic"/></svg></span><span class="lbl">Mute</span></button>
+          <button id="cameraBtn" type="button" class="key" aria-pressed="false"><span class="cap"><svg><use href="#i-cam"/></svg></span><span class="lbl">Camera</span></button>
+          <button id="speakerBtn" type="button" class="key" aria-pressed="false"><span class="cap"><svg><use href="#i-speaker"/></svg></span><span class="lbl">Speaker</span></button>
+          <button id="flipBtn" type="button" class="key" hidden><span class="cap"><svg><use href="#i-flip"/></svg></span><span class="lbl">Flip</span></button>
         </div>
-        <button id="playBtn" type="button" class="key" hidden>TAP TO HEAR</button>
+        <button id="hangupBtn" type="button" class="end"><svg><use href="#i-end"/></svg><span class="lbl">End call</span></button>
+        <button id="playBtn" type="button" class="pill wide" hidden>Tap to hear</button>
       </section>
     </div>
+    <footer class="foot">
+      <svg><use href="#i-lock"/></svg>
+      <span>End-to-end encrypted · peer-to-peer</span>
+    </footer>
   </main>
 
   <audio id="remoteAudio" autoplay playsinline></audio>

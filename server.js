@@ -3,6 +3,7 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 const { WebSocketServer } = require("ws");
 
 const PORT = process.env.PORT || 3000;
@@ -98,8 +99,18 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(404).end("Not found");
       return;
     }
+    // ETag + no-cache: browsers always check for a newer version (cheap 304
+    // when unchanged), so a phone never keeps running an old copy of the app.
+    const etag = '"' + crypto.createHash("sha1").update(data).digest("base64url").slice(0, 16) + '"';
+    if (req.headers["if-none-match"] === etag) {
+      res.writeHead(304, { ETag: etag, "Cache-Control": "no-cache" }).end();
+      return;
+    }
     res.writeHead(200, {
       "Content-Type": MIME[path.extname(full)] || "application/octet-stream",
+      "Cache-Control": "no-cache",
+      ETag: etag,
+      "X-Content-Type-Options": "nosniff",
     });
     res.end(data);
   });
