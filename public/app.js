@@ -1,22 +1,29 @@
-// Connect: 1:1 peer-to-peer voice and video calls over WebRTC.
+// Connect T-2: 1:1 peer-to-peer voice and video calls over WebRTC.
 //
-// Negotiation: uses the "perfect negotiation" pattern. The first peer in the
-// room (impolite) creates one audio and one video transceiver up front; the
-// second peer attaches its tracks to the transceivers created by that offer.
-// Turning the camera on/off then only swaps the sender's track with
-// replaceTrack(), so it never needs renegotiation and works the same in
-// Chrome, Firefox and Safari.
+// Negotiation: "perfect negotiation". The first peer in the room (impolite)
+// creates one audio and one video transceiver up front; the second peer
+// attaches its tracks to the transceivers that offer created. Camera on/off
+// only swaps the sender's track with replaceTrack(), so it never renegotiates.
+//
+// Names: whoever starts the call is Cookie, whoever joins is Biscuit.
 (() => {
   "use strict";
 
+  const CALLER = "Cookie";
+  const JOINER = "Biscuit";
+  const CONNECT_TIMEOUT_MS = 20000;
+
   const $ = (id) => document.getElementById(id);
-  const card = $("card");
   const lobby = $("lobby");
   const callView = $("call");
   const statusEl = $("status");
   const timerEl = $("timer");
-  const avatar = $("avatar");
+  const peerNameEl = $("peerName");
+  const channelEl = $("channel");
+  const led = $("led");
+  const hint = $("hint");
   const placeholder = $("placeholder");
+  const liveTag = $("liveTag");
   const share = $("share");
   const linkInput = $("linkInput");
   const muteBtn = $("muteBtn");
@@ -32,14 +39,17 @@
   let micTrack = null;
   let camTrack = null;
   let facingMode = "user";
+  let hasMultipleCameras = false;
   let polite = false;
   let makingOffer = false;
   let ignoreOffer = false;
   let tracksAttached = false;
   let remoteVideoOn = false;
   let roomId = null;
+  let myName = CALLER;
   let iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
   let timerId = null;
+  let connectTimer = null;
   let callStart = 0;
   let leaving = false;
 
@@ -47,19 +57,39 @@
   const remoteVideoStream = new MediaStream();
 
   // ---------- UI helpers ----------
-  function setStatus(text) { statusEl.textContent = text; }
+  const peerName = () => (myName === CALLER ? JOINER : CALLER);
+
+  function setStatus(text, ledState) {
+    statusEl.textContent = text;
+    led.className = "led" + (ledState ? " " + ledState : "");
+  }
+
+  function setHint(text) {
+    hint.textContent = text || "";
+    hint.hidden = !text;
+  }
+
+  function channelFor(id) {
+    let h = 0;
+    for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return String((h % 99) + 1).padStart(2, "0");
+  }
 
   function showCall() {
     lobby.hidden = true;
     callView.hidden = false;
-    card.classList.add("in-call");
+    channelEl.textContent = channelFor(roomId);
+    peerNameEl.textContent = peerName();
     linkInput.value = `${location.origin}${location.pathname}?room=${roomId}`;
   }
 
   function showLobby() {
     callView.hidden = true;
     lobby.hidden = false;
-    card.classList.remove("in-call");
+    channelEl.textContent = "--";
+    peerNameEl.textContent = "READY";
+    setStatus("Pick a call");
+    setHint("");
     history.replaceState(null, "", location.pathname);
   }
 
@@ -67,7 +97,9 @@
     const connected = pc && pc.connectionState === "connected";
     const showVideo = connected && remoteVideoOn;
     remoteVideo.hidden = !showVideo;
+    liveTag.hidden = !showVideo;
     placeholder.hidden = showVideo;
+    placeholder.classList.toggle("talking", !!connected && !showVideo);
     if (showVideo) remoteVideo.play().catch(() => {});
   }
 
@@ -75,8 +107,7 @@
     localVideo.hidden = !camTrack;
     localVideo.srcObject = camTrack ? new MediaStream([camTrack]) : null;
     localVideo.classList.toggle("mirror", facingMode === "user");
-    cameraBtn.textContent = camTrack ? "Camera off" : "Camera on";
-    cameraBtn.setAttribute("aria-pressed", String(!camTrack));
+    cameraBtn.textContent = camTrack ? "CAM OFF" : "CAM ON";
     flipBtn.hidden = !camTrack || !hasMultipleCameras;
   }
 
@@ -100,9 +131,13 @@
     return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_");
   }
 
-  // ---------- Media ----------
-  let hasMultipleCameras = false;
+  function waitingForPeer() {
+    share.hidden = myName !== CALLER;
+    setStatus(`Waiting for ${peerName()}`, "wait");
+    setHint(myName === CALLER ? "" : `${peerName()} isn't here yet. Keep this page open.`);
+  }
 
+  // ---------- Media ----------
   async function detectCameras() {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
@@ -134,7 +169,7 @@
       try {
         camTrack = await getCamera();
       } catch {
-        alert("Couldn't turn on the camera. Check that it's connected and allowed.");
+        setHint("Couldn't turn on the camera. Check it's connected and allowed for this site.");
         return;
       }
       await detectCameras();
@@ -150,8 +185,7 @@
   async function flipCamera() {
     if (!camTrack) return;
     facingMode = facingMode === "user" ? "environment" : "user";
-    const old = camTrack;
-    old.stop(); // Some phones can't open two cameras at once.
+    camTrack.stop(); // Some phones can't open two cameras at once.
     try {
       camTrack = await getCamera();
     } catch {
@@ -175,55 +209,68 @@
     ws.onopen = () => signal({ type: "join", room: roomId });
 
     ws.onmessage = async ({ data }) => {
-      const msg = JSON.parse(data);
-      switch (msg.type) {
-        case "joined":
-          closePeerConnection();
-          polite = msg.polite;
-          if (msg.peers > 0) {
-            share.hidden = true;
-            setStatus("Calling…");
-            createPeerConnection();
-          } else {
-            share.hidden = false;
-            setStatus("Waiting for someone to join…");
-          }
-          break;
-        case "peer-joined":
-          closePeerConnection();
-          polite = false;
-          share.hidden = true;
-          setStatus("Calling…");
-          createPeerConnection();
-          break;
-        case "description":
-          await onDescription(msg.description);
-          break;
-        case "candidate":
-          await onCandidate(msg.candidate);
-          break;
-        case "video":
-          remoteVideoOn = !!msg.on;
-          updateRemoteView();
-          break;
-        case "peer-left":
-        case "hangup":
-          closePeerConnection();
-          share.hidden = false;
-          setStatus("The other person left. Waiting…");
-          break;
-        case "room-full":
-          alert("This call already has two people in it.");
-          leave();
-          break;
+      let msg;
+      try { msg = JSON.parse(data); } catch { return; }
+      try {
+        await handleSignal(msg);
+      } catch (err) {
+        console.error("Signaling error", err);
       }
     };
 
     ws.onclose = () => {
       if (leaving) return;
-      setStatus("Connection lost. Reconnecting…");
+      // Only show the problem if the call itself isn't up: media is P2P and
+      // keeps flowing even while the signaling socket reconnects.
+      if (!pc || pc.connectionState !== "connected") {
+        setStatus("No signal · retrying", "err");
+      }
       setTimeout(() => { if (!leaving) connectSignaling(); }, 2000);
     };
+  }
+
+  async function handleSignal(msg) {
+    switch (msg.type) {
+      case "joined":
+        closePeerConnection();
+        polite = msg.polite;
+        if (msg.peers > 0) {
+          share.hidden = true;
+          setStatus(`Calling ${peerName()}`, "wait");
+          createPeerConnection();
+        } else {
+          waitingForPeer();
+        }
+        break;
+      case "peer-joined":
+        closePeerConnection();
+        polite = false;
+        share.hidden = true;
+        setStatus(`Calling ${peerName()}`, "wait");
+        createPeerConnection();
+        break;
+      case "description":
+        await onDescription(msg.description);
+        break;
+      case "candidate":
+        await onCandidate(msg.candidate);
+        break;
+      case "video":
+        remoteVideoOn = !!msg.on;
+        updateRemoteView();
+        break;
+      case "peer-left":
+      case "hangup":
+        closePeerConnection();
+        waitingForPeer();
+        setStatus(`${peerName()} left`, "wait");
+        break;
+      case "room-full":
+        leave();
+        setStatus("Channel busy", "err");
+        setHint("This call already has two people in it.");
+        break;
+    }
   }
 
   // ---------- WebRTC ----------
@@ -233,13 +280,24 @@
     makingOffer = false;
     ignoreOffer = false;
     tracksAttached = false;
+    setHint("");
 
     if (!polite) {
-      // Offerer defines the m-lines: one audio, one video, both send+receive.
       pc.addTransceiver(micTrack, { direction: "sendrecv" });
       pc.addTransceiver(camTrack || "video", { direction: "sendrecv" });
       tracksAttached = true;
     }
+
+    clearTimeout(connectTimer);
+    connectTimer = setTimeout(() => {
+      if (pc && pc.connectionState !== "connected") {
+        setStatus("Can't connect", "err");
+        setHint(
+          "The two devices can't reach each other directly. This usually happens on " +
+          "mobile data or office Wi-Fi. Try both on the same Wi-Fi, or add a TURN relay (see README)."
+        );
+      }
+    }, CONNECT_TIMEOUT_MS);
 
     pc.onnegotiationneeded = async () => {
       try {
@@ -264,7 +322,7 @@
       for (const old of stream.getTracks()) stream.removeTrack(old);
       stream.addTrack(track);
       if (el.srcObject !== stream) el.srcObject = stream;
-      if (track.kind === "audio") {
+      if (isAudio) {
         remoteAudio.play().catch(() => { playBtn.hidden = false; });
       } else {
         updateRemoteView();
@@ -275,19 +333,17 @@
       if (!pc) return;
       switch (pc.connectionState) {
         case "connected":
-          setStatus("Connected");
-          avatar.classList.add("connected");
+          clearTimeout(connectTimer);
+          setStatus("On air", "on");
+          setHint("");
           startTimer();
-          // Tell the other side whether to show our video.
           signal({ type: "video", on: !!camTrack });
           break;
         case "disconnected":
-          setStatus("Reconnecting…");
-          avatar.classList.remove("connected");
+          setStatus("Weak signal", "wait");
           break;
         case "failed":
-          setStatus("Connection failed. Retrying…");
-          avatar.classList.remove("connected");
+          setStatus("Lost · retrying", "err");
           pc.restartIce();
           break;
       }
@@ -297,7 +353,6 @@
     return pc;
   }
 
-  // Answerer: plug our mic/camera into the transceivers the offer created.
   async function attachTracksToOffer() {
     if (tracksAttached) return;
     for (const t of pc.getTransceivers()) {
@@ -335,6 +390,7 @@
   }
 
   function closePeerConnection() {
+    clearTimeout(connectTimer);
     if (pc) {
       pc.ontrack = pc.onicecandidate = pc.onnegotiationneeded = pc.onconnectionstatechange = null;
       pc.close();
@@ -344,32 +400,34 @@
       for (const t of s.getTracks()) s.removeTrack(t);
     }
     remoteVideoOn = false;
-    avatar.classList.remove("connected");
     playBtn.hidden = true;
     stopTimer();
     updateRemoteView();
   }
 
   // ---------- Call lifecycle ----------
-  async function start(room, withVideo) {
+  async function start(room, withVideo, name) {
     if (!navigator.mediaDevices || !window.RTCPeerConnection) {
-      alert("This browser can't make calls. Please use an up-to-date Chrome, Firefox, Safari or Edge.");
+      setStatus("Not supported", "err");
+      setHint("This browser can't make calls. Use an up-to-date Chrome, Firefox, Safari or Edge.");
       return;
     }
     if (!window.isSecureContext) {
-      alert("Calls need a secure (https://) connection.");
+      setStatus("Needs https", "err");
       return;
     }
 
     roomId = room;
+    myName = name;
     leaving = false;
+    setStatus("Mic check", "wait");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       micTrack = stream.getAudioTracks()[0];
     } catch {
-      alert("Microphone access is needed to make a call.");
+      setStatus("No mic access", "err");
       return;
     }
 
@@ -377,7 +435,7 @@
       try {
         camTrack = await getCamera();
       } catch {
-        camTrack = null; // No camera or permission denied: continue as a voice call.
+        camTrack = null; // No camera or permission denied: carry on as a voice call.
       }
     }
     await detectCameras();
@@ -390,7 +448,7 @@
     history.replaceState(null, "", `?room=${roomId}`);
     showCall();
     updateLocalView();
-    setStatus("Connecting…");
+    setStatus("Tuning in", "wait");
     connectSignaling();
   }
 
@@ -403,21 +461,20 @@
     micTrack = camTrack = null;
     updateLocalView();
     muteBtn.setAttribute("aria-pressed", "false");
-    muteBtn.textContent = "Mute";
+    muteBtn.textContent = "MUTE";
     showLobby();
   }
 
   // ---------- Events ----------
-  $("videoCallBtn").addEventListener("click", () => start(randomRoom(), true));
-  $("voiceCallBtn").addEventListener("click", () => start(randomRoom(), false));
+  $("videoCallBtn").addEventListener("click", () => start(randomRoom(), true, CALLER));
+  $("voiceCallBtn").addEventListener("click", () => start(randomRoom(), false, CALLER));
 
   $("joinForm").addEventListener("submit", (e) => {
     e.preventDefault();
     let value = $("roomInput").value.trim();
-    // Accept a full link as well as a bare code.
     try { value = new URL(value).searchParams.get("room") || value; } catch { /* bare code */ }
-    if (/^[A-Za-z0-9_-]{1,64}$/.test(value)) start(value, $("joinCamera").checked);
-    else alert("That room code isn't valid.");
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(value)) start(value, $("joinCamera").checked, JOINER);
+    else setStatus("Bad code", "err");
   });
 
   $("copyBtn").addEventListener("click", async () => {
@@ -427,15 +484,15 @@
       linkInput.select();
       document.execCommand("copy");
     }
-    $("copyBtn").textContent = "Copied";
-    setTimeout(() => ($("copyBtn").textContent = "Copy"), 1500);
+    $("copyBtn").textContent = "COPIED";
+    setTimeout(() => ($("copyBtn").textContent = "COPY"), 1500);
   });
 
   muteBtn.addEventListener("click", () => {
     if (!micTrack) return;
     micTrack.enabled = !micTrack.enabled;
     muteBtn.setAttribute("aria-pressed", String(!micTrack.enabled));
-    muteBtn.textContent = micTrack.enabled ? "Mute" : "Unmute";
+    muteBtn.textContent = micTrack.enabled ? "MUTE" : "UNMUTE";
   });
 
   cameraBtn.addEventListener("click", () => setCamera(!camTrack));
@@ -446,9 +503,11 @@
     remoteAudio.play().then(() => { playBtn.hidden = true; }).catch(() => {});
   });
 
-  window.addEventListener("pagehide", () => signal({ type: "hangup" }));
-
-  // Opened from a shared link: prefill the code so one tap joins.
+  // Opened from a shared link: this person is Biscuit; one tap joins.
   const linkRoom = new URLSearchParams(location.search).get("room");
-  if (linkRoom) $("roomInput").value = linkRoom;
+  if (linkRoom) {
+    $("roomInput").value = linkRoom;
+    setStatus("Tap join");
+    peerNameEl.textContent = "Hi Biscuit";
+  }
 })();

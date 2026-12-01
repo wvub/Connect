@@ -2,60 +2,80 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Connect</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1c1d22">
+  <title>Connect T-2</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Share+Tech+Mono&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="card" id="card">
-    <h1>Connect</h1>
+  <main class="radio" id="card">
+    <div class="antenna" aria-hidden="true"></div>
+    <div class="body">
+      <header class="top">
+        <span>CONNECT T-2</span>
+        <span class="led" id="led" aria-hidden="true"></span>
+      </header>
 
-    <section id="lobby">
-      <p class="muted">Free peer-to-peer voice and video calls, right in your browser.</p>
-      <div class="stack">
-        <button id="videoCallBtn" class="primary">Start video call</button>
-        <button id="voiceCallBtn">Start voice call</button>
-      </div>
-      <div class="divider"><span>or join one</span></div>
-      <form id="joinForm">
-        <div class="row">
-          <input id="roomInput" placeholder="Room code or link" autocomplete="off" maxlength="200" required>
-          <button type="submit">Join</button>
-        </div>
-        <label class="check"><input type="checkbox" id="joinCamera" checked> Join with camera on</label>
-      </form>
-    </section>
-
-    <section id="call" hidden>
-      <div class="stage" id="stage">
-        <video id="remoteVideo" autoplay playsinline muted></video>
-        <div class="placeholder" id="placeholder">
-          <div class="avatar" id="avatar" aria-hidden="true"></div>
-          <p id="status" class="status" role="status">Connecting…</p>
-        </div>
-        <video id="localVideo" autoplay playsinline muted hidden></video>
-        <p id="timer" class="timer">00:00</p>
-      </div>
-
-      <div class="share" id="share">
-        <p class="muted">Share this link with the person you want to call:</p>
-        <div class="row">
-          <input id="linkInput" readonly>
-          <button id="copyBtn" type="button">Copy</button>
+      <div class="lcd-frame">
+        <div class="lcd" role="status" aria-live="polite">
+          <div class="lcd-row small"><span>CH <span id="channel">--</span></span><span>P2P ENC</span></div>
+          <div class="lcd-name" id="peerName">READY</div>
+          <div class="lcd-row small"><span id="status">Pick a call</span><span id="timer">00:00</span></div>
         </div>
       </div>
 
-      <div class="controls">
-        <button id="muteBtn" type="button" aria-pressed="false">Mute</button>
-        <button id="cameraBtn" type="button" aria-pressed="false">Camera on</button>
-        <button id="flipBtn" type="button" hidden>Flip</button>
-        <button id="hangupBtn" type="button" class="danger">Hang up</button>
-      </div>
-      <button id="playBtn" type="button" hidden>Tap to enable audio</button>
-    </section>
+      <p class="hint" id="hint" hidden></p>
 
-    <audio id="remoteAudio" autoplay playsinline></audio>
+      <section id="lobby" class="lobby">
+        <div class="grille" aria-hidden="true"></div>
+        <div class="stack">
+          <button id="videoCallBtn" class="key primary">VIDEO CALL</button>
+          <button id="voiceCallBtn" class="key">VOICE CALL</button>
+        </div>
+        <form id="joinForm" class="join">
+          <label for="roomInput" class="label">Got a link from Cookie? Paste it here</label>
+          <div class="row">
+            <input id="roomInput" placeholder="Link or room code" autocomplete="off" maxlength="200" required>
+            <button type="submit" class="key small">JOIN</button>
+          </div>
+          <label class="check"><input type="checkbox" id="joinCamera" checked> Join with camera on</label>
+        </form>
+      </section>
+
+      <section id="call" class="call" hidden>
+        <div class="porthole" id="stage">
+          <div class="lens">
+            <video id="remoteVideo" autoplay playsinline muted hidden></video>
+            <div class="grille round" id="placeholder" aria-hidden="true"></div>
+            <div class="glare" aria-hidden="true"></div>
+          </div>
+          <span class="live" id="liveTag" hidden>LIVE</span>
+          <video id="localVideo" class="bubble" autoplay playsinline muted hidden></video>
+        </div>
+
+        <div class="share" id="share">
+          <label for="linkInput" class="label">Send this link to Biscuit</label>
+          <div class="row">
+            <input id="linkInput" readonly>
+            <button id="copyBtn" type="button" class="key small">COPY</button>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button id="muteBtn" type="button" class="key dark" aria-pressed="false">MUTE</button>
+          <button id="cameraBtn" type="button" class="key dark" aria-pressed="false">CAM ON</button>
+          <button id="flipBtn" type="button" class="key dark" hidden>FLIP</button>
+          <button id="hangupBtn" type="button" class="key danger">OVER</button>
+        </div>
+        <button id="playBtn" type="button" class="key" hidden>TAP TO HEAR</button>
+      </section>
+    </div>
   </main>
+
+  <audio id="remoteAudio" autoplay playsinline></audio>
   <script src="app.js"></script>
 </body>
 </html>
