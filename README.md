@@ -24,6 +24,18 @@ npm start
    output with **Speaker** (on iPhone, where the system picks the output, it turns the other
    person's sound off and on), and on phones flip between front and back camera.
 
+## Weak or changing internet
+
+Voice comes first, automatically:
+
+- Voice is sent at high network priority; video yields when bandwidth is tight.
+- On a weak connection (high loss, long delay or very low bandwidth) video pauses by itself
+  and the radio shows **VOICE ONLY · WEAK NET**. Video resumes once the connection has been
+  good for about 10 seconds (longer if it keeps dropping).
+- Video quality is capped to fit the connection, and to 350 kbit/s on the relay to save quota.
+- If the network drops or switches (Wi-Fi ↔ mobile data), the call finds a new path within
+  seconds instead of freezing.
+
 ## Put it online (free, about 2 minutes)
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/wvub/Connect)
