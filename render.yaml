@@ -1,0 +1,19 @@
+# One-click deploy on Render (free plan): https://render.com/deploy
+services:
+  - type: web
+    name: connect-calls
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Optional TURN relay for strict networks, set these in the Render dashboard:
+      - key: TURN_URL
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false
