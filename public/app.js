@@ -67,6 +67,7 @@
   const meterBars = Array.from(document.querySelectorAll("#meter i"));
   const routeEl = $("route");
   let statsTimer = null;
+  let restartTimer = null;
 
   const remoteAudioStream = new MediaStream();
   const remoteVideoStream = new MediaStream();
@@ -232,7 +233,7 @@
       camTrack = null;
     }
     await sendVideoTrack(camTrack);
-    signal({ type: "video", on: !!camTrack });
+    announceVideo();
     updateLocalView();
   }
 
@@ -247,7 +248,7 @@
       camTrack = await getCamera().catch(() => null);
     }
     await sendVideoTrack(camTrack);
-    signal({ type: "video", on: !!camTrack });
+    announceVideo();
     updateLocalView();
   }
 
@@ -277,8 +278,109 @@
     const remote = stats.get(pair.remoteCandidateId);
     const relayed = (local && local.candidateType === "relay") || (remote && remote.candidateType === "relay");
     const rtt = pair.currentRoundTripTime;
-    const bars = rtt == null ? 3 : rtt < 0.15 ? 4 : rtt < 0.3 ? 3 : rtt < 0.6 ? 2 : 1;
+    let loss = 0;
+    stats.forEach((r) => {
+      if (r.type === "remote-inbound-rtp" && r.kind === "audio" && r.fractionLost != null) loss = r.fractionLost;
+    });
+    const bars = voiceOnly ? 1 : rtt == null ? 3 : rtt < 0.15 ? 4 : rtt < 0.3 ? 3 : rtt < 0.6 ? 2 : 1;
     setMeter(bars, (relayed ? "RELAY" : "DIRECT") + (rtt == null ? "" : ` ${Math.round(rtt * 1000)}MS`));
+    adaptQuality({ avail: pair.availableOutgoingBitrate, rtt, loss, relayed });
+  }
+
+  // ---------- Voice-first quality ----------
+  // Voice always wins: audio is sent at high network priority, video is
+  // capped to fit the connection, and on a weak connection video pauses
+  // by itself ("voice only") until the connection has been good for ~10 s.
+  const VIDEO_MAX_BPS = 1_500_000;
+  const VIDEO_RELAY_BPS = 350_000; // saves relay quota; plenty for the porthole
+  const VIDEO_MIN_BPS = 150_000;
+  let voiceOnly = false;
+  let poorCount = 0;
+  let goodCount = 0;
+  let lastVideoCap = 0;
+  let resumeAfter = 5;      // good polls (x2 s) needed before video resumes
+  let resumedAt = 0;
+
+  function senderOf(kind) {
+    const t = transceiverOf(kind);
+    return t ? t.sender : null;
+  }
+
+  async function updateSender(sender, change) {
+    if (!sender) return;
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+      change(params.encodings[0], params);
+      await sender.setParameters(params);
+    } catch { /* not supported in this browser, or not negotiated yet */ }
+  }
+
+  function prioritiseVoice() {
+    updateSender(senderOf("audio"), (enc) => {
+      enc.priority = "high";
+      enc.networkPriority = "high";
+      enc.maxBitrate = 64000;
+    });
+    updateSender(senderOf("video"), (enc) => {
+      enc.priority = "low";
+      enc.networkPriority = "low";
+    });
+  }
+
+  function videoSending() {
+    return !!camTrack && !voiceOnly;
+  }
+
+  function announceVideo() {
+    signal({ type: "video", on: videoSending() });
+  }
+
+  function setVoiceOnly(on) {
+    if (voiceOnly === on) return;
+    voiceOnly = on;
+    if (on) {
+      // Fell back again soon after resuming: wait longer next time (max ~60 s).
+      resumeAfter = Date.now() - resumedAt < 30000 ? Math.min(resumeAfter * 2, 30) : 5;
+    } else {
+      resumedAt = Date.now();
+    }
+    updateSender(senderOf("video"), (enc) => { enc.active = !on; });
+    announceVideo();
+    if (pc && pc.connectionState === "connected") {
+      setStatus(on ? "Voice only · weak net" : "On air", on ? "wait" : "on");
+    }
+    if (on && camTrack) setHint("Weak connection: video paused to keep your voice clear. It comes back by itself.", 5000);
+  }
+
+  function adaptQuality({ avail, rtt, loss, relayed }) {
+    // Cap video to what the connection can carry, leaving room for voice.
+    let cap = relayed ? VIDEO_RELAY_BPS : VIDEO_MAX_BPS;
+    if (avail) cap = Math.min(cap, Math.max(VIDEO_MIN_BPS, avail * 0.8 - 64000));
+    if (Math.abs(cap - lastVideoCap) / (lastVideoCap || 1) > 0.15) {
+      lastVideoCap = cap;
+      updateSender(senderOf("video"), (enc) => { enc.maxBitrate = Math.round(cap); });
+    }
+
+    const poor = (avail != null && avail < 200000) || loss > 0.1 || (rtt != null && rtt > 0.8);
+    // While video is paused the browser only measures enough bandwidth for
+    // voice, so recovery is judged on loss and delay, not on bandwidth.
+    const good = voiceOnly
+      ? loss < 0.02 && (rtt == null || rtt < 0.4)
+      : (avail == null || avail > 450000) && loss < 0.03 && (rtt == null || rtt < 0.5);
+    poorCount = poor ? poorCount + 1 : 0;
+    goodCount = good ? goodCount + 1 : 0;
+    if (!voiceOnly && poorCount >= 2) setVoiceOnly(true);                 // ~4 s of bad
+    else if (voiceOnly && goodCount >= resumeAfter) setVoiceOnly(false);  // ~10 s+ of good
+  }
+
+  function resetQuality() {
+    if (voiceOnly) updateSender(senderOf("video"), (enc) => { enc.active = true; });
+    voiceOnly = false;
+    poorCount = goodCount = 0;
+    lastVideoCap = 0;
+    resumeAfter = 5;
+    resumedAt = 0;
   }
 
   function startStats() {
@@ -290,6 +392,7 @@
   function stopStats() {
     clearInterval(statsTimer);
     statsTimer = null;
+    resetQuality();
     setMeter(0, "P2P ENC");
   }
 
@@ -474,14 +577,21 @@
       switch (pc.connectionState) {
         case "connected":
           clearTimeout(connectTimer);
-          setStatus("On air", "on");
+          setStatus(voiceOnly ? "Voice only · weak net" : "On air", voiceOnly ? "wait" : "on");
+          clearTimeout(restartTimer);
+          prioritiseVoice();
           startStats();
           setHint("");
           startTimer();
-          signal({ type: "video", on: !!camTrack });
+          announceVideo();
           break;
         case "disconnected":
-          setStatus("Weak signal", "wait");
+          setStatus("Weak signal · reconnecting", "wait");
+          // Don't wait for "failed" (can take 30 s): nudge a new path quickly.
+          clearTimeout(restartTimer);
+          restartTimer = setTimeout(() => {
+            if (pc && pc.connectionState === "disconnected") pc.restartIce();
+          }, 3000);
           break;
         case "failed":
           setStatus("Lost · retrying", "err");
@@ -533,6 +643,7 @@
 
   function closePeerConnection() {
     clearTimeout(connectTimer);
+    clearTimeout(restartTimer);
     stopStats();
     closeChatChannel();
     if (pc) {
@@ -770,6 +881,16 @@
     resetSpeaker();
     resetChat();
     showLobby();
+  }
+
+  // Network switched (Wi-Fi <-> mobile data) or came back: find a new path now.
+  function onNetworkChange() {
+    // (The signaling socket reconnects by itself in its onclose handler.)
+    if (pc && pc.connectionState !== "new" && pc.connectionState !== "closed") pc.restartIce();
+  }
+  window.addEventListener("online", onNetworkChange);
+  if (navigator.connection && navigator.connection.addEventListener) {
+    navigator.connection.addEventListener("change", onNetworkChange);
   }
 
   // ---------- Events ----------
