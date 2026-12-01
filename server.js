@@ -108,8 +108,8 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    // Relay everything else (description / candidate / hangup) to the other peer.
-    if (["description", "candidate", "hangup"].includes(msg.type)) {
+    // Relay everything else (description / candidate / video state / hangup) to the other peer.
+    if (["description", "candidate", "video", "hangup"].includes(msg.type)) {
       const room = rooms.get(ws.roomId);
       if (!room) return;
       for (const peer of room) if (peer !== ws) send(peer, msg);
