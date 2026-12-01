@@ -27,6 +27,7 @@
       <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
       <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8 10h8M8 13h5"/></symbol>
       <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-7z"/><path d="M11 13l9-9"/></symbol>
+      <symbol id="i-ear" viewBox="0 0 24 24"><path d="M7 9a5 5 0 0 1 10 0c0 3-2.5 4-3 6.5-.4 2-1.6 3.5-3.5 3.5A2.5 2.5 0 0 1 8 16.5"/><path d="M10 9.5a2 2 0 0 1 4 0c0 1-1 1.5-1.5 2.5"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
       <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
     </defs>
@@ -99,7 +100,10 @@
           <button id="chatBtn" type="button" class="key" aria-expanded="false" aria-controls="chatSheet"><span class="cap"><svg><use href="#i-chat"/></svg><span class="badge" id="chatBadge" hidden>0</span></span><span class="lbl">Chat</span></button>
           <button id="flipBtn" type="button" class="key" hidden><span class="cap"><svg><use href="#i-flip"/></svg></span><span class="lbl">Flip</span></button>
         </div>
-        <button id="hangupBtn" type="button" class="end"><svg><use href="#i-end"/></svg><span class="lbl">End call</span></button>
+        <div class="end-row">
+          <button id="earBtn" type="button" class="ear" aria-label="Ear mode: black screen, ignores touches"><svg><use href="#i-ear"/></svg></button>
+          <button id="hangupBtn" type="button" class="end"><svg><use href="#i-end"/></svg><span class="lbl">End call</span></button>
+        </div>
         <button id="playBtn" type="button" class="pill wide tap-to-hear" hidden><svg><use href="#i-speaker"/></svg>Tap to hear the call</button>
       </section>
     </div>
@@ -126,6 +130,13 @@
       </form>
     </div>
   </section>
+
+  <div id="earMode" class="ear-mode" role="dialog" aria-label="Ear mode. Swipe up to unlock." hidden>
+    <div class="ear-hint"><span id="earTimer">00:00</span><span>Swipe up to unlock</span></div>
+  </div>
+
+  <!-- iPhone haptics: Safari gives a tap vibration when a switch toggles. -->
+  <label class="sr-only" id="hapticLabel" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
 
   <audio id="remoteAudio" autoplay playsinline></audio>
   <script src="app.js"></script>

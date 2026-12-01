@@ -36,6 +36,23 @@ Voice comes first, automatically:
 - If the network drops or switches (Wi-Fi ↔ mobile data), the call finds a new path within
   seconds instead of freezing.
 
+## Holding the phone to your ear
+
+- **Ear mode** (ear button next to End call): an all-black screen that ignores touches, so your
+  cheek can't mute or hang up. Swipe up to unlock. Browsers can't use the proximity sensor,
+  so this does its job by hand.
+- The screen is kept awake during a call (Screen Wake Lock), so it doesn't lock by itself.
+- iPhone: Safari pauses web pages when the screen is locked with the power button, so don't
+  lock it mid-call; sound and mic recover by themselves when you unlock. Android Chrome keeps
+  the call running with the screen off.
+
+## Vibration
+
+- Android: short buzz when the call connects, double buzz when the other person hangs up or a
+  chat message arrives, and when you end the call.
+- iPhone (iOS 18+): a haptic tap when you press End call or Ear mode. Apple only allows web
+  pages to vibrate during a touch, so an iPhone can't buzz when the *other* person hangs up.
+
 ## Put it online (free, about 2 minutes)
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/wvub/Connect)
