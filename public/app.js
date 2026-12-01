@@ -178,6 +178,7 @@
   function stopTimer() {
     clearInterval(timerId);
     timerId = null;
+    callStart = 0;
     timerEl.textContent = "00:00";
   }
 
@@ -623,6 +624,8 @@
         break;
       case "peer-left":
       case "hangup":
+        if (pc) buzz([200, 100, 200]); // once, even if both messages arrive
+        exitEarMode();
         closePeerConnection();
         waitingForPeer();
         setStatus(`${peerName()} left`, "wait");
@@ -703,6 +706,8 @@
           clearTimeout(connectTimer);
           setStatus(voiceOnly ? "Voice only · weak net" : "On air", voiceOnly ? "wait" : "on");
           clearTimeout(restartTimer);
+          if (!callStart) buzz(40);
+          keepAwake();
           prioritiseVoice();
           startStats();
           setHint("");
@@ -878,7 +883,7 @@
       chatBadge.textContent = unread > 9 ? "9+" : String(unread);
       chatBadge.hidden = false;
       flashStatus(`${peerName()}: ${text}`, 4000);
-      if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
+      buzz([60, 40, 60]);
     }
   }
 
@@ -1000,6 +1005,8 @@
   }
 
   function leave() {
+    exitEarMode();
+    releaseAwake();
     leaving = true;
     signal({ type: "hangup" });
     closePeerConnection();
@@ -1064,7 +1071,74 @@
   cameraBtn.addEventListener("click", () => setCamera(!camTrack));
   flipBtn.addEventListener("click", flipCamera);
   speakerBtn.addEventListener("click", onSpeaker);
-  $("hangupBtn").addEventListener("click", leave);
+  $("hangupBtn").addEventListener("click", () => {
+    buzz([80, 60, 80]); // in the tap itself, so iPhone allows its haptic
+    leave();
+  });
+
+  // ---------- Haptics ----------
+  // Android: navigator.vibrate. iPhone Safari has no vibrate(), but toggling
+  // a hidden <input type=checkbox switch> gives a haptic tap (iOS 18+), and
+  // only during a touch, so remote events can't vibrate an iPhone.
+  const hapticLabel = $("hapticLabel");
+  function buzz(pattern) {
+    try {
+      if (navigator.vibrate) { navigator.vibrate(pattern); return; }
+      hapticLabel.click();
+    } catch { /* no haptics on this device */ }
+  }
+
+  // ---------- Keep the screen awake during a call ----------
+  let wakeLock = null;
+  async function keepAwake() {
+    if (!("wakeLock" in navigator) || wakeLock) return;
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    } catch { wakeLock = null; }
+  }
+  function releaseAwake() {
+    if (wakeLock) wakeLock.release().catch(() => {});
+    wakeLock = null;
+  }
+  // The browser drops the wake lock when the page is hidden; take it again.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && pc && pc.connectionState === "connected") keepAwake();
+  });
+
+  // ---------- Ear mode ----------
+  // A browser can't use the proximity sensor, so this does the same job by
+  // hand: an all-black screen that ignores touches (your cheek), unlocked
+  // only by a deliberate swipe up.
+  const earMode = $("earMode");
+  const earHint = earMode.querySelector(".ear-hint");
+  let earStartY = null;
+  let earTick = null;
+  function enterEarMode() {
+    earMode.hidden = false;
+    $("earTimer").textContent = timerEl.textContent;
+    earTick = setInterval(() => { $("earTimer").textContent = timerEl.textContent; }, 1000);
+    keepAwake();
+    buzz(30);
+  }
+  function exitEarMode() {
+    earMode.hidden = true;
+    clearInterval(earTick);
+    earStartY = null;
+    earHint.style.transform = "";
+  }
+  $("earBtn").addEventListener("click", enterEarMode);
+  earMode.addEventListener("pointerdown", (e) => { earStartY = e.clientY; e.preventDefault(); });
+  earMode.addEventListener("pointermove", (e) => {
+    if (earStartY == null) return;
+    const dy = Math.max(0, earStartY - e.clientY);
+    earHint.style.transform = `translateY(${-Math.min(dy, 160) / 2}px)`;
+    if (dy > 160) { exitEarMode(); buzz(30); }
+  });
+  for (const ev of ["pointerup", "pointercancel"]) {
+    earMode.addEventListener(ev, () => { earStartY = null; earHint.style.transform = ""; });
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !earMode.hidden) exitEarMode(); });
 
   function unlockAudio() {
     if (remoteAudio.srcObject && remoteAudio.paused) {

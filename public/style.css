@@ -201,7 +201,25 @@ input:focus-visible { outline: 3px solid var(--brown); outline-offset: 2px; }
 .key[aria-pressed="true"] .cap { background: var(--cream); color: var(--brown); box-shadow: 0 4px 0 var(--brown); }
 .key .lbl { font-size: 12px; font-weight: 700; }
 .key:focus-visible .cap, .cta:focus-visible, .pill:focus-visible, .end:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.end-row { display: flex; gap: 10px; }
+.ear {
+  width: 58px; height: 58px; flex: none; border: none; border-radius: 18px;
+  background: var(--brown); color: var(--cream); display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 4px 0 #170802; cursor: pointer;
+}
+.ear svg { width: 26px; height: 26px; }
+.ear:active { transform: translateY(3px); box-shadow: 0 1px 0 #170802; }
+.ear-mode {
+  position: fixed; inset: 0; z-index: 50; background: #000;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  display: flex; align-items: flex-end; justify-content: center;
+  padding-bottom: max(40px, env(safe-area-inset-bottom));
+}
+.ear-mode[hidden] { display: none; }
+.ear-hint { display: flex; flex-direction: column; align-items: center; gap: 6px; color: #3a3a3a; font: 600 13px "Archivo", system-ui, sans-serif; transition: transform .1s; }
+.ear-hint span:first-child { font: 22px "Share Tech Mono", monospace; color: #2f2f2f; }
 .end {
+  flex: 1;
   display: flex; align-items: center; justify-content: center; gap: 10px;
   height: 58px; border: none; border-radius: 18px;
   background: var(--red); color: #fff;
