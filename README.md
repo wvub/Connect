@@ -15,10 +15,11 @@ npm start
 ```
 
 1. Click **Start video call** (or **Start voice call**) and allow microphone and camera access.
-2. Send the link to the other person. They open it and click **Join**. They can untick
-   *Join with camera on* to join with audio only.
-3. During the call you can mute, turn the camera on or off at any time, and on phones
-   switch between the front and back camera with **Flip**.
+2. Send the link to the other person (Biscuit). They open it and tap **Join with video**
+   or **Join with voice**.
+3. During the call you can mute, turn the camera on or off at any time, switch the sound
+   output with **Speaker** (on iPhone, where the system picks the output, it turns the other
+   person's sound off and on), and on phones flip between front and back camera.
 
 ## Put it online (free, about 2 minutes)
 
@@ -36,15 +37,22 @@ visit after that takes up to a minute to load.
 - **HTTPS is required.** Browsers only allow microphone access on `https://` sites (or `localhost`).
   Put the app behind a TLS proxy (Caddy, nginx), or use a host that provides HTTPS
   (Render, Railway, Fly.io). The proxy must support WebSockets.
-- **TURN (recommended).** STUN alone connects most calls. Some networks (strict NATs,
-  corporate Wi-Fi, some mobile carriers) need a relay. Run [coturn](https://github.com/coturn/coturn)
-  or use a hosted TURN service, then set:
+- **TURN relay (needed for calls on every network, worldwide).** Without it, calls work
+  on most home Wi-Fi but fail on many mobile networks and office Wi-Fi. The relay only
+  forwards encrypted audio and video; it can't hear or see the call.
 
-  ```bash
-  TURN_URL="turn:turn.example.com:3478,turns:turn.example.com:5349"
-  TURN_USERNAME="user"
-  TURN_CREDENTIAL="secret"
-  ```
+  Recommended: **Cloudflare TURN**. It has relays in 300+ cities, so a call from the USA to
+  anywhere uses a nearby one, and the first 1,000 GB a month are free.
+
+  1. Sign up at dash.cloudflare.com (free).
+  2. Go to **Realtime → TURN Server** (may be listed as *Calls* or *Realtime*), click
+     **Create**, give it a name, and copy the **Turn Token ID** and **API Token**.
+  3. In Render, open the service → **Environment**, add `CLOUDFLARE_TURN_KEY_ID` and
+     `CLOUDFLARE_TURN_API_TOKEN`, then save. Render redeploys by itself.
+  4. Check `https://<your-site>/config.json` shows `"relay":true`.
+
+  Any other TURN server with fixed credentials also works: set `TURN_URL`
+  (comma-separated `turn:`/`turns:` URLs), `TURN_USERNAME` and `TURN_CREDENTIAL`.
 
 - `PORT` sets the listen port (default `3000`).
 
