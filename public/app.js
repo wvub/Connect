@@ -285,6 +285,121 @@
     const bars = voiceOnly ? 1 : rtt == null ? 3 : rtt < 0.15 ? 4 : rtt < 0.3 ? 3 : rtt < 0.6 ? 2 : 1;
     setMeter(bars, (relayed ? "RELAY" : "DIRECT") + (rtt == null ? "" : ` ${Math.round(rtt * 1000)}MS`));
     adaptQuality({ avail: pair.availableOutgoingBitrate, rtt, loss, relayed });
+
+    let audioIn = null, audioOut = null, lostIn = 0;
+    stats.forEach((r) => {
+      if (r.type === "inbound-rtp" && r.kind === "audio") { audioIn = r.packetsReceived; lostIn = r.packetsLost || 0; }
+      if (r.type === "outbound-rtp" && r.kind === "audio") audioOut = r.packetsSent;
+    });
+    soundWatchdog(audioIn, audioOut);
+    if (diagOn) {
+      const inRate = diag.lastIn != null && audioIn != null ? Math.round((audioIn - diag.lastIn) / 2) : "–";
+      const outRate = diag.lastOut != null && audioOut != null ? Math.round((audioOut - diag.lastOut) / 2) : "–";
+      const lossPct = audioIn ? ((lostIn / (audioIn + lostIn)) * 100).toFixed(1) : "0";
+      const proto = local ? (local.candidateType + "/" + (local.relayProtocol || local.protocol || "?")) : "?";
+      setHint(
+        `Voice out ${outRate}/s · in ${inRate}/s · lost ${lossPct}%\n` +
+        `Mic ${micTrack ? (micTrack.readyState === "live" ? (micTrack.muted ? "interrupted" : micTrack.enabled ? "on" : "muted") : "ended") : "none"}` +
+        ` · speaker ${remoteAudio.paused ? "PAUSED (tap)" : remoteAudio.muted ? "off" : "playing"}` +
+        ` · ${proto} · ${rtt == null ? "?" : Math.round(rtt * 1000) + "ms"}`
+      );
+    }
+    diag.lastIn = audioIn;
+    diag.lastOut = audioOut;
+  }
+
+  // ---------- Diagnostics (tap the LCD) ----------
+  let diagOn = false;
+  const diag = { lastIn: null, lastOut: null };
+  document.querySelector(".lcd").addEventListener("click", () => {
+    if (!pc) return;
+    diagOn = !diagOn;
+    setHint(diagOn ? "Reading call details…" : "");
+  });
+
+  // ---------- Sound watchdog ----------
+  // Voice can stop while the call still says "connected": a phone's mic
+  // gets interrupted (screen lock, another app, headphones), or the path
+  // stalls. Each side checks voice is arriving; if not, it asks the other
+  // side to restart its mic, and repairs the connection if voice has
+  // stopped both ways.
+  let stallIn = 0, stallOut = 0, lastWatchIn = null, lastWatchOut = null, lastRepair = 0, soundAlert = false;
+
+  function soundWatchdog(audioIn, audioOut) {
+    if (!pc || pc.connectionState !== "connected") { lastWatchIn = lastWatchOut = null; return; }
+    stallIn = lastWatchIn != null && audioIn != null && audioIn <= lastWatchIn ? stallIn + 1 : 0;
+    stallOut = lastWatchOut != null && audioOut != null && audioOut <= lastWatchOut ? stallOut + 1 : 0;
+    lastWatchIn = audioIn;
+    lastWatchOut = audioOut;
+
+    if (stallOut >= 2 && micTrack && micTrack.enabled) recoverMic("not sending");
+
+    if (stallIn >= 2) {
+      if (!soundAlert) {
+        soundAlert = true;
+        setStatus(`No sound from ${peerName()}`, "wait");
+      }
+      if (chatReady() && stallIn % 2 === 0) chatChannel.send(JSON.stringify({ t: "nosound" }));
+      if (stallOut >= 2 && Date.now() - lastRepair > 10000) {
+        lastRepair = Date.now();
+        pc.restartIce();
+      }
+    } else if (soundAlert) {
+      soundAlert = false;
+      setStatus(voiceOnly ? "Voice only · weak net" : "On air", voiceOnly ? "wait" : "on");
+    }
+  }
+
+  function resetWatchdog() {
+    stallIn = stallOut = 0;
+    lastWatchIn = lastWatchOut = null;
+    soundAlert = false;
+    diagOn = false;
+    diag.lastIn = diag.lastOut = null;
+  }
+
+  // ---------- Microphone guard ----------
+  async function getMic() {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    return stream.getAudioTracks()[0];
+  }
+
+  let muteTimer = null;
+  function watchMic(track) {
+    track.onended = () => recoverMic("ended");
+    track.onmute = () => {
+      clearTimeout(muteTimer);
+      muteTimer = setTimeout(() => { if (track === micTrack && track.muted) recoverMic("interrupted"); }, 1500);
+    };
+    track.onunmute = () => clearTimeout(muteTimer);
+  }
+
+  let recovering = false;
+  let lastMicRecover = 0;
+  async function recoverMic(reason) {
+    if (recovering || !roomId || leaving || Date.now() - lastMicRecover < 5000) return;
+    recovering = true;
+    lastMicRecover = Date.now();
+    const wasEnabled = micTrack ? micTrack.enabled : true;
+    try {
+      const fresh = await getMic();
+      fresh.enabled = wasEnabled;
+      const old = micTrack;
+      micTrack = fresh;
+      watchMic(fresh);
+      const sender = senderOf("audio");
+      if (sender && tracksAttached) await sender.replaceTrack(fresh);
+      if (old && old !== fresh) { old.onended = old.onmute = old.onunmute = null; old.stop(); }
+      flashStatus("Mic restarted", 2500);
+      console.info("Mic restarted:", reason);
+    } catch (err) {
+      setHint("Your microphone stopped and couldn't restart. Check no other app is using it, then tap the screen.");
+      console.error("Mic restart failed:", reason, err);
+    } finally {
+      recovering = false;
+    }
   }
 
   // ---------- Voice-first quality ----------
@@ -306,14 +421,20 @@
     return t ? t.sender : null;
   }
 
-  async function updateSender(sender, change) {
-    if (!sender) return;
-    try {
-      const params = sender.getParameters();
-      if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
-      change(params.encodings[0], params);
-      await sender.setParameters(params);
-    } catch { /* not supported in this browser, or not negotiated yet */ }
+  // setParameters() rejects if another change lands between its
+  // getParameters() and setParameters(), so changes run one at a time.
+  let senderQueue = Promise.resolve();
+  function updateSender(sender, change) {
+    if (!sender) return senderQueue;
+    senderQueue = senderQueue.then(async () => {
+      try {
+        const params = sender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+        change(params.encodings[0], params);
+        await sender.setParameters(params);
+      } catch { /* not supported in this browser, or not negotiated yet */ }
+    });
+    return senderQueue;
   }
 
   function prioritiseVoice() {
@@ -359,7 +480,7 @@
     if (avail) cap = Math.min(cap, Math.max(VIDEO_MIN_BPS, avail * 0.8 - 64000));
     if (Math.abs(cap - lastVideoCap) / (lastVideoCap || 1) > 0.15) {
       lastVideoCap = cap;
-      updateSender(senderOf("video"), (enc) => { enc.maxBitrate = Math.round(cap); });
+      updateSender(senderOf("video"), (enc) => { enc.maxBitrate = Math.round(cap); enc.active = !voiceOnly; });
     }
 
     const poor = (avail != null && avail < 200000) || loss > 0.1 || (rtt != null && rtt > 0.8);
@@ -566,7 +687,10 @@
       stream.addTrack(track);
       if (el.srcObject !== stream) el.srcObject = stream;
       if (isAudio) {
-        remoteAudio.play().catch(() => { playBtn.hidden = false; });
+        remoteAudio.play().catch(() => {
+          playBtn.hidden = false;
+          setHint(`Tap anywhere to hear ${peerName()}`, 6000);
+        });
       } else {
         updateRemoteView();
       }
@@ -591,7 +715,7 @@
           clearTimeout(restartTimer);
           restartTimer = setTimeout(() => {
             if (pc && pc.connectionState === "disconnected") pc.restartIce();
-          }, 3000);
+          }, 5000);
           break;
         case "failed":
           setStatus("Lost · retrying", "err");
@@ -643,6 +767,7 @@
 
   function closePeerConnection() {
     clearTimeout(connectTimer);
+    resetWatchdog();
     clearTimeout(restartTimer);
     stopStats();
     closeChatChannel();
@@ -692,6 +817,13 @@
         receiveChat(msg.text.slice(0, MAX_CHAT));
       } else if (msg.t === "typing") {
         showTyping();
+      } else if (msg.t === "nosound") {
+        if (micTrack && !micTrack.enabled) {
+          flashStatus(`${peerName()} can't hear you: you're muted`, 4000);
+        } else {
+          flashStatus(`${peerName()} can't hear you · fixing`, 3000);
+          recoverMic("peer can't hear");
+        }
       }
     };
   }
@@ -834,10 +966,8 @@
     leaving = false;
     setStatus("Mic check", "wait");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      micTrack = stream.getAudioTracks()[0];
+      micTrack = await getMic();
+      watchMic(micTrack);
     } catch {
       setStatus("No mic access", "err");
       return;
@@ -874,7 +1004,7 @@
     signal({ type: "hangup" });
     closePeerConnection();
     if (ws) { ws.onclose = null; ws.close(); ws = null; }
-    for (const t of [micTrack, camTrack]) if (t) t.stop();
+    for (const t of [micTrack, camTrack]) if (t) { t.onended = t.onmute = t.onunmute = null; t.stop(); }
     micTrack = camTrack = null;
     updateLocalView();
     setKey(muteBtn, "Mute", "i-mic", false);
@@ -936,8 +1066,25 @@
   speakerBtn.addEventListener("click", onSpeaker);
   $("hangupBtn").addEventListener("click", leave);
 
-  playBtn.addEventListener("click", () => {
-    remoteAudio.play().then(() => { playBtn.hidden = true; }).catch(() => {});
+  function unlockAudio() {
+    if (remoteAudio.srcObject && remoteAudio.paused) {
+      remoteAudio.play().then(() => { playBtn.hidden = true; }).catch(() => {});
+    }
+  }
+  playBtn.addEventListener("click", unlockAudio);
+  // iPhones may block or pause sound until the person touches the page:
+  // any tap anywhere turns it on.
+  document.addEventListener("pointerdown", unlockAudio, true);
+  remoteAudio.addEventListener("pause", () => {
+    if (pc && remoteAudio.srcObject) playBtn.hidden = false;
+  });
+  remoteAudio.addEventListener("playing", () => { playBtn.hidden = true; });
+  // Coming back to the page (after locking the phone or switching apps):
+  // resume sound and make sure the mic still works.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || !pc) return;
+    unlockAudio();
+    if (micTrack && (micTrack.readyState === "ended" || micTrack.muted)) recoverMic("back to page");
   });
 
   if (linkRoom && !/^[A-Za-z0-9_-]{1,64}$/.test(linkRoom)) linkRoom = null;
