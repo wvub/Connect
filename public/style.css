@@ -198,6 +198,77 @@ input:focus-visible { outline: 3px solid var(--brown); outline-offset: 2px; }
 .end svg { width: 26px; height: 26px; }
 .end:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--red-deep); }
 
+/* ---------- Chat ---------- */
+.key .cap { position: relative; }
+.badge {
+  position: absolute; top: -4px; right: -4px;
+  min-width: 20px; height: 20px; padding: 0 5px;
+  border-radius: 10px; border: 2px solid var(--orange);
+  background: var(--red); color: #fff;
+  font-size: 11px; font-weight: 800; line-height: 16px; text-align: center;
+}
+.badge[hidden] { display: none; }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: flex; justify-content: center;
+  padding: 0 max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+  animation: rise .22s ease-out;
+}
+.sheet[hidden] { display: none; }
+@keyframes rise { from { transform: translateY(100%); } }
+.sheet-inner {
+  width: 100%; max-width: 420px; height: min(62vh, 560px);
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 14px 14px max(14px, env(safe-area-inset-bottom));
+  border-radius: 26px 26px 0 0;
+  background: var(--brown);
+  box-shadow: 0 -16px 40px rgba(0,0,0,.45), inset 0 2px 0 rgba(255,255,255,.08);
+}
+.sheet-head { display: flex; align-items: center; justify-content: space-between; color: var(--cream); padding: 0 4px; }
+.sheet-head h2 { margin: 0; font-size: 16px; font-weight: 800; }
+.icon-btn { width: 40px; height: 40px; border: none; border-radius: 50%; background: rgba(255,255,255,.1); color: var(--cream); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.chat-screen {
+  flex: 1; overflow-y: auto; overscroll-behavior: contain;
+  border-radius: 14px; padding: 12px;
+  background: linear-gradient(180deg, #d2e2b0, var(--lcd));
+  box-shadow: inset 0 2px 6px rgba(0,0,0,.3);
+  color: var(--lcd-ink);
+  font-family: "Share Tech Mono", ui-monospace, monospace;
+  display: flex; flex-direction: column;
+}
+.chat-empty { margin: auto 0; text-align: center; color: var(--lcd-dim); font-size: 14px; line-height: 1.5; padding: 0 12px; }
+.chat-empty[hidden] { display: none; }
+.chat-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
+.msg { max-width: 82%; display: flex; flex-direction: column; gap: 2px; }
+.msg .who { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--lcd-dim); }
+.msg .text { padding: 8px 11px; border-radius: 12px; font-size: 15px; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.theirs { align-self: flex-start; }
+.msg.theirs .text { background: rgba(27, 40, 16, .1); border-top-left-radius: 4px; }
+.msg.mine { align-self: flex-end; align-items: flex-end; }
+.msg.mine .text { background: var(--lcd-ink); color: var(--lcd); border-top-right-radius: 4px; }
+.msg.failed .text { opacity: .55; text-decoration: line-through; }
+.typing { margin: 6px 0 0; font-size: 13px; color: var(--lcd-dim); }
+.typing[hidden] { display: none; }
+.chat-form { display: flex; gap: 8px; }
+.chat-form input {
+  flex: 1; height: 48px; padding: 0 14px;
+  border: none; border-radius: 14px;
+  background: var(--cream); color: var(--brown);
+  font: 16px "Archivo", system-ui, sans-serif;
+}
+.chat-form input:focus-visible { outline: 3px solid var(--orange); outline-offset: 1px; }
+.chat-form input:disabled { opacity: .6; }
+.send { width: 48px; height: 48px; flex: none; border: none; border-radius: 14px; background: var(--orange); color: var(--brown); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.send:disabled { opacity: .5; cursor: default; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.radio.dim { filter: brightness(.7); transition: filter .2s; }
+
+@media (max-width: 370px) {
+  .controls { gap: 2px; }
+  .key .cap { width: 48px; height: 48px; }
+  .key .lbl { font-size: 11px; }
+}
+
 .foot { display: flex; align-items: center; gap: 6px; margin-top: 16px; color: #8b8d96; font-size: 12px; }
 .foot svg { width: 14px; height: 14px; }
 
