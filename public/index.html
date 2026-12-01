@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="card">
+    <h1>Connect</h1>
+
+    <section id="lobby">
+      <p class="muted">Free peer-to-peer voice calls, right in your browser.</p>
+      <button id="createBtn" class="primary">Start a new call</button>
+      <div class="divider"><span>or join one</span></div>
+      <form id="joinForm" class="row">
+        <input id="roomInput" placeholder="Room code" autocomplete="off" maxlength="64" required>
+        <button type="submit">Join</button>
+      </form>
+    </section>
+
+    <section id="call" hidden>
+      <div class="avatar" id="avatar" aria-hidden="true"></div>
+      <p id="status" class="status" role="status">Connecting…</p>
+      <p id="timer" class="timer">00:00</p>
+
+      <div class="share" id="share">
+        <p class="muted">Share this link with the person you want to call:</p>
+        <div class="row">
+          <input id="linkInput" readonly>
+          <button id="copyBtn" type="button">Copy</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="muteBtn" type="button" aria-pressed="false">Mute</button>
+        <button id="hangupBtn" type="button" class="danger">Hang up</button>
+      </div>
+      <button id="playBtn" type="button" hidden>Tap to enable audio</button>
+    </section>
+
+    <audio id="remoteAudio" autoplay playsinline></audio>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
