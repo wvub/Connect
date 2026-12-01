@@ -1,6 +1,6 @@
 # Connect
 
-Peer-to-peer voice and video calls that work in any modern browser: Chrome, Firefox, Safari and Edge, on desktop and mobile.
+Walkie-talkie style peer-to-peer voice and video calls (Cookie calls Biscuit) that work in any modern browser: Chrome, Firefox, Safari and Edge, on desktop and mobile.
 
 Audio and video go directly between the two browsers and is encrypted by WebRTC (DTLS-SRTP).
 The server only serves the page and passes connection setup messages between the two sides.
