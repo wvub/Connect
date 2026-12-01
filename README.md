@@ -17,7 +17,10 @@ npm start
 1. Click **Start video call** (or **Start voice call**) and allow microphone and camera access.
 2. Send the link to the other person (Biscuit). They open it and tap **Join with video**
    or **Join with voice**.
-3. During the call you can mute, turn the camera on or off at any time, switch the sound
+3. Tap **Chat** to send messages. They go straight to the other phone over the call's
+   encrypted connection, never through the server, and aren't stored. New messages flash on
+   the radio's screen with an unread badge, and you'll see when the other person is typing.
+4. During the call you can mute, turn the camera on or off at any time, switch the sound
    output with **Speaker** (on iPhone, where the system picks the output, it turns the other
    person's sound off and on), and on phones flip between front and back camera.
 

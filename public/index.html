@@ -25,6 +25,9 @@
       <symbol id="i-end" viewBox="0 0 24 24"><path d="M3 14c5-4 13-4 18 0l-2 3-4-1v-2a9 9 0 0 0-6 0v2l-4 1z"/></symbol>
       <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></symbol>
       <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8 10h8M8 13h5"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-7z"/><path d="M11 13l9-9"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
       <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
     </defs>
   </svg>
@@ -93,6 +96,7 @@
           <button id="muteBtn" type="button" class="key" aria-pressed="false"><span class="cap"><svg><use href="#i-mic"/></svg></span><span class="lbl">Mute</span></button>
           <button id="cameraBtn" type="button" class="key" aria-pressed="false"><span class="cap"><svg><use href="#i-cam"/></svg></span><span class="lbl">Camera</span></button>
           <button id="speakerBtn" type="button" class="key" aria-pressed="false"><span class="cap"><svg><use href="#i-speaker"/></svg></span><span class="lbl">Speaker</span></button>
+          <button id="chatBtn" type="button" class="key" aria-expanded="false" aria-controls="chatSheet"><span class="cap"><svg><use href="#i-chat"/></svg><span class="badge" id="chatBadge" hidden>0</span></span><span class="lbl">Chat</span></button>
           <button id="flipBtn" type="button" class="key" hidden><span class="cap"><svg><use href="#i-flip"/></svg></span><span class="lbl">Flip</span></button>
         </div>
         <button id="hangupBtn" type="button" class="end"><svg><use href="#i-end"/></svg><span class="lbl">End call</span></button>
@@ -104,6 +108,25 @@
       <span>End-to-end encrypted · peer-to-peer</span>
     </footer>
   </main>
+
+  <section id="chatSheet" class="sheet" role="dialog" aria-modal="false" aria-labelledby="chatTitle" hidden>
+    <div class="sheet-inner">
+      <header class="sheet-head">
+        <h2 id="chatTitle">Chat with <span id="chatPeer">Biscuit</span></h2>
+        <button id="chatClose" type="button" class="icon-btn" aria-label="Close chat"><svg><use href="#i-close"/></svg></button>
+      </header>
+      <div class="chat-screen">
+        <p class="chat-empty" id="chatEmpty">Messages go straight to the other phone, encrypted. Nothing is stored.</p>
+        <ol class="chat-log" id="chatLog" aria-live="polite"></ol>
+        <p class="typing" id="typing" hidden></p>
+      </div>
+      <form class="chat-form" id="chatForm" autocomplete="off">
+        <label for="chatInput" class="sr-only">Message</label>
+        <input id="chatInput" maxlength="1000" placeholder="Type a message" enterkeyhint="send">
+        <button type="submit" class="send" id="chatSend" aria-label="Send"><svg><use href="#i-send"/></svg></button>
+      </form>
+    </div>
+  </section>
 
   <audio id="remoteAudio" autoplay playsinline></audio>
   <script src="app.js"></script>

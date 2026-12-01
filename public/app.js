@@ -85,9 +85,23 @@
 
   const peerName = () => (myName === CALLER ? JOINER : CALLER);
 
+  let statusText = "";
+  let flashTimer = null;
+
   function setStatus(text, ledState) {
-    statusEl.textContent = text;
+    statusText = text;
+    if (!flashTimer) statusEl.textContent = text;
     led.className = "led" + (ledState ? " " + ledState : "");
+  }
+
+  // Pager-style: briefly show a line on the LCD status row, then restore it.
+  function flashStatus(text, ms) {
+    clearTimeout(flashTimer);
+    statusEl.textContent = text;
+    flashTimer = setTimeout(() => {
+      flashTimer = null;
+      statusEl.textContent = statusText;
+    }, ms);
   }
 
   function setHint(text, autoHideMs) {
@@ -409,6 +423,7 @@
     if (!polite) {
       pc.addTransceiver(micTrack, { direction: "sendrecv" });
       pc.addTransceiver(camTrack || "video", { direction: "sendrecv" });
+      openChatChannel();
       tracksAttached = true;
     }
 
@@ -487,6 +502,7 @@
       if (kind === "video") await t.sender.replaceTrack(camTrack);
       t.direction = "sendrecv";
     }
+    openChatChannel();
     tracksAttached = true;
   }
 
@@ -518,6 +534,7 @@
   function closePeerConnection() {
     clearTimeout(connectTimer);
     stopStats();
+    closeChatChannel();
     if (pc) {
       pc.ontrack = pc.onicecandidate = pc.onnegotiationneeded = pc.onconnectionstatechange = null;
       pc.close();
@@ -531,6 +548,163 @@
     stopTimer();
     updateRemoteView();
   }
+
+  // ---------- Chat ----------
+  // Messages travel over an RTCDataChannel: peer to peer, DTLS-encrypted,
+  // never through the server. Both sides create the same pre-negotiated
+  // channel (id 0), so it needs no extra negotiation. Nothing is stored.
+  const chatBtn = $("chatBtn");
+  const chatBadge = $("chatBadge");
+  const chatSheet = $("chatSheet");
+  const chatLog = $("chatLog");
+  const chatEmpty = $("chatEmpty");
+  const chatForm = $("chatForm");
+  const chatInput = $("chatInput");
+  const chatSend = $("chatSend");
+  const typingEl = $("typing");
+  const MAX_CHAT = 1000;
+  let chatChannel = null;
+  let unread = 0;
+  let typingTimer = null;
+  let lastTypingSent = 0;
+
+  function openChatChannel() {
+    if (chatChannel || !pc) return;
+    const ch = pc.createDataChannel("chat", { negotiated: true, id: 0 });
+    chatChannel = ch;
+    ch.onopen = updateChatInput;
+    ch.onclose = updateChatInput;
+    ch.onmessage = ({ data }) => {
+      let msg;
+      try { msg = JSON.parse(data); } catch { return; }
+      if (msg.t === "chat" && typeof msg.text === "string") {
+        receiveChat(msg.text.slice(0, MAX_CHAT));
+      } else if (msg.t === "typing") {
+        showTyping();
+      }
+    };
+  }
+
+  function closeChatChannel() {
+    if (chatChannel) {
+      chatChannel.onopen = chatChannel.onclose = chatChannel.onmessage = null;
+      try { chatChannel.close(); } catch { /* already closed */ }
+    }
+    chatChannel = null;
+    hideTyping();
+    updateChatInput();
+  }
+
+  function chatReady() {
+    return !!chatChannel && chatChannel.readyState === "open";
+  }
+
+  function updateChatInput() {
+    const ready = chatReady();
+    chatInput.disabled = !ready;
+    chatSend.disabled = !ready;
+    chatInput.placeholder = ready ? `Message ${peerName()}` : `Chat opens when ${peerName()} is connected`;
+  }
+
+  function timeNow() {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  function addMessage(text, mine) {
+    const li = document.createElement("li");
+    li.className = "msg " + (mine ? "mine" : "theirs");
+    const who = document.createElement("span");
+    who.className = "who";
+    who.textContent = `${mine ? myName : peerName()} · ${timeNow()}`;
+    const body = document.createElement("span");
+    body.className = "text";
+    body.textContent = text; // Always text, never HTML.
+    li.append(who, body);
+    chatLog.append(li);
+    chatEmpty.hidden = true;
+    chatLog.parentElement.scrollTop = chatLog.parentElement.scrollHeight;
+    return li;
+  }
+
+  function receiveChat(text) {
+    hideTyping();
+    addMessage(text, false);
+    if (chatSheet.hidden) {
+      unread += 1;
+      chatBadge.textContent = unread > 9 ? "9+" : String(unread);
+      chatBadge.hidden = false;
+      flashStatus(`${peerName()}: ${text}`, 4000);
+      if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
+    }
+  }
+
+  function sendChat(text) {
+    const payload = JSON.stringify({ t: "chat", text });
+    const li = addMessage(text, true);
+    if (chatReady()) {
+      chatChannel.send(payload);
+    } else {
+      li.classList.add("failed");
+      li.title = "Not sent: not connected";
+    }
+  }
+
+  function showTyping() {
+    typingEl.textContent = `${peerName()} is typing…`;
+    typingEl.hidden = false;
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(hideTyping, 3000);
+  }
+
+  function hideTyping() {
+    clearTimeout(typingTimer);
+    typingEl.hidden = true;
+  }
+
+  function setChatOpen(open) {
+    chatSheet.hidden = !open;
+    chatBtn.setAttribute("aria-expanded", String(open));
+    if (open) {
+      unread = 0;
+      chatBadge.hidden = true;
+      $("chatPeer").textContent = peerName();
+      updateChatInput();
+      chatLog.parentElement.scrollTop = chatLog.parentElement.scrollHeight;
+      if (!chatInput.disabled) chatInput.focus();
+    } else {
+      chatBtn.focus();
+    }
+  }
+
+  function resetChat() {
+    setChatOpen(false);
+    chatLog.replaceChildren();
+    chatEmpty.hidden = false;
+    unread = 0;
+    chatBadge.hidden = true;
+  }
+
+  chatBtn.addEventListener("click", () => setChatOpen(chatSheet.hidden));
+  $("chatClose").addEventListener("click", () => setChatOpen(false));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !chatSheet.hidden) setChatOpen(false);
+  });
+  chatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = chatInput.value.trim().slice(0, MAX_CHAT);
+    if (!text) return;
+    sendChat(text);
+    chatInput.value = "";
+    chatInput.focus();
+  });
+  chatInput.addEventListener("input", () => {
+    const now = Date.now();
+    if (chatReady() && now - lastTypingSent > 2000) {
+      lastTypingSent = now;
+      chatChannel.send(JSON.stringify({ t: "typing" }));
+    }
+  });
 
   // ---------- Call lifecycle ----------
   async function start(room, withVideo, name) {
@@ -594,6 +768,7 @@
     updateLocalView();
     setKey(muteBtn, "Mute", "i-mic", false);
     resetSpeaker();
+    resetChat();
     showLobby();
   }
 
