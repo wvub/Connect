@@ -56,6 +56,8 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .top { display: flex; justify-content: space-between; align-items: center; }
 .brand { font-weight: 800; font-size: 15px; letter-spacing: 0.06em; color: var(--brown); }
 .brand { white-space: nowrap; }
+.brand .by { margin-left: 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; opacity: 0.8; }
+@media (max-width: 350px) { .brand { font-size: 13px; } .brand .by { font-size: 10px; } }
 .brand b { font-weight: 800; padding: 1px 6px; margin: 0 2px; border-radius: 5px; background: var(--brown); color: var(--orange-hi); }
 .led { width: 12px; height: 12px; border-radius: 50%; background: #6b2a07; box-shadow: inset 0 1px 2px rgba(0,0,0,.5); transition: background .2s; }
 .led.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
