@@ -64,14 +64,35 @@ async function iceServers() {
   const list = [STUN];
   const cf = await cloudflareIceServers();
   if (cf) list.push(...cf);
-  if (process.env.TURN_URL) {
-    list.push({
-      urls: process.env.TURN_URL.split(",").map((u) => u.trim()),
-      username: process.env.TURN_USERNAME,
-      credential: process.env.TURN_CREDENTIAL,
-    });
-  }
+  const staticTurn = parseStaticTurn();
+  if (staticTurn) list.push(staticTurn);
   return list;
+}
+
+// TURN_URL normally holds comma-separated turn:/turns: URLs. Providers'
+// dashboards (e.g. Metered) show a whole JavaScript snippet instead, and
+// people paste that, so accept it too: pull out the TURN URLs, and the
+// username/credential from it too (falling back to TURN_USERNAME / TURN_CREDENTIAL).
+function parseStaticTurn() {
+  const raw = process.env.TURN_URL;
+  if (!raw) return null;
+  const urls = [...new Set(raw.match(/turns?:[^\s"',}\]]+/g) || [])];
+  if (urls.length === 0) {
+    console.error("TURN_URL has no turn: or turns: address; relay disabled.");
+    return null;
+  }
+  const pick = (key) => {
+    const m = raw.match(new RegExp(key + "\\s*:\\s*[\"']([^\"']+)[\"']"));
+    return m ? m[1] : undefined;
+  };
+  // Credentials inside a pasted snippet belong with its URLs, so they win.
+  const username = pick("username") || (process.env.TURN_USERNAME || "").trim();
+  const credential = pick("credential") || (process.env.TURN_CREDENTIAL || "").trim();
+  if (!username || !credential) {
+    console.error("TURN username or credential missing; relay disabled.");
+    return null;
+  }
+  return { urls, username, credential };
 }
 
 const server = http.createServer(async (req, res) => {
