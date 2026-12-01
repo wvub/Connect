@@ -1,4 +1,4 @@
-# Connect
+# Connect T-2 Xynex
 
 Walkie-talkie style peer-to-peer voice and video calls (Cookie calls Biscuit) that work in any modern browser: Chrome, Firefox, Safari and Edge, on desktop and mobile.
 
