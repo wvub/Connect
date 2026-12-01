@@ -7,23 +7,35 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="card">
+  <main class="card" id="card">
     <h1>Connect</h1>
 
     <section id="lobby">
-      <p class="muted">Free peer-to-peer voice calls, right in your browser.</p>
-      <button id="createBtn" class="primary">Start a new call</button>
+      <p class="muted">Free peer-to-peer voice and video calls, right in your browser.</p>
+      <div class="stack">
+        <button id="videoCallBtn" class="primary">Start video call</button>
+        <button id="voiceCallBtn">Start voice call</button>
+      </div>
       <div class="divider"><span>or join one</span></div>
-      <form id="joinForm" class="row">
-        <input id="roomInput" placeholder="Room code" autocomplete="off" maxlength="64" required>
-        <button type="submit">Join</button>
+      <form id="joinForm">
+        <div class="row">
+          <input id="roomInput" placeholder="Room code or link" autocomplete="off" maxlength="200" required>
+          <button type="submit">Join</button>
+        </div>
+        <label class="check"><input type="checkbox" id="joinCamera" checked> Join with camera on</label>
       </form>
     </section>
 
     <section id="call" hidden>
-      <div class="avatar" id="avatar" aria-hidden="true"></div>
-      <p id="status" class="status" role="status">Connecting…</p>
-      <p id="timer" class="timer">00:00</p>
+      <div class="stage" id="stage">
+        <video id="remoteVideo" autoplay playsinline muted></video>
+        <div class="placeholder" id="placeholder">
+          <div class="avatar" id="avatar" aria-hidden="true"></div>
+          <p id="status" class="status" role="status">Connecting…</p>
+        </div>
+        <video id="localVideo" autoplay playsinline muted hidden></video>
+        <p id="timer" class="timer">00:00</p>
+      </div>
 
       <div class="share" id="share">
         <p class="muted">Share this link with the person you want to call:</p>
@@ -35,6 +47,8 @@
 
       <div class="controls">
         <button id="muteBtn" type="button" aria-pressed="false">Mute</button>
+        <button id="cameraBtn" type="button" aria-pressed="false">Camera on</button>
+        <button id="flipBtn" type="button" hidden>Flip</button>
         <button id="hangupBtn" type="button" class="danger">Hang up</button>
       </div>
       <button id="playBtn" type="button" hidden>Tap to enable audio</button>

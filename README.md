@@ -1,10 +1,10 @@
 # Connect
 
-Peer-to-peer voice calls that work in any modern browser: Chrome, Firefox, Safari and Edge, on desktop and mobile.
+Peer-to-peer voice and video calls that work in any modern browser: Chrome, Firefox, Safari and Edge, on desktop and mobile.
 
-Audio goes directly between the two browsers and is encrypted by WebRTC (DTLS-SRTP).
+Audio and video go directly between the two browsers and is encrypted by WebRTC (DTLS-SRTP).
 The server only serves the page and passes connection setup messages between the two sides.
-It never touches the audio.
+It never touches the audio or video.
 
 ## Run locally
 
@@ -14,8 +14,11 @@ npm start
 # open http://localhost:3000
 ```
 
-1. Click **Start a new call** and allow microphone access.
-2. Send the link to the other person. They open it and click **Join**.
+1. Click **Start video call** (or **Start voice call**) and allow microphone and camera access.
+2. Send the link to the other person. They open it and click **Join**. They can untick
+   *Join with camera on* to join with audio only.
+3. During the call you can mute, turn the camera on or off at any time, and on phones
+   switch between the front and back camera with **Flip**.
 
 ## Deploying
 
@@ -38,6 +41,8 @@ npm start
 
 - `server.js`: static file server plus WebSocket signaling. A room holds two people
   and is deleted from memory when it empties.
-- `public/app.js`: microphone capture, `RTCPeerConnection` using the
+- `public/app.js`: microphone and camera capture, `RTCPeerConnection` using the
   [perfect negotiation](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Perfect_negotiation)
   pattern, ICE restart on failure, automatic reconnection to the signaling server, mute and hang up.
+  The caller sets up one audio slot and one video slot at the start. Turning the camera on or off
+  (or flipping it) swaps the track with `replaceTrack()`, so the call never has to renegotiate.
