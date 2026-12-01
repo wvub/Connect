@@ -1,0 +1,27 @@
+{
+  "name": "connect",
+  "version": "1.0.0",
+  "description": "Simple peer-to-peer WebRTC voice calls in any browser",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wvub/Connect.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/wvub/Connect/issues"
+  },
+  "homepage": "https://github.com/wvub/Connect#readme",
+  "dependencies": {
+    "ws": "^8.23.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  }
+}
