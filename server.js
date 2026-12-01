@@ -1,4 +1,4 @@
-// Static file server + WebSocket signaling for 1:1 voice calls.
+// Static file server + WebSocket signaling + TURN credentials for 1:1 calls.
 // Media never passes through here: it flows browser-to-browser.
 const http = require("http");
 const fs = require("fs");
@@ -16,13 +16,56 @@ const MIME = {
   ".svg": "image/svg+xml",
 };
 
-// ICE servers handed to the browser. STUN works for most networks; set
-// TURN_URL / TURN_USERNAME / TURN_CREDENTIAL to relay calls through strict NATs.
-function iceServers() {
-  const list = [{ urls: "stun:stun.l.google.com:19302" }];
+// ICE servers handed to the browser.
+//
+// STUN alone connects most calls, but carrier-grade NAT (mobile data) and
+// strict firewalls block direct paths. A TURN relay fixes that; the media
+// stays DTLS-SRTP encrypted end to end, so the relay can't read it.
+//
+// Supported, in order of preference:
+//  1. Cloudflare TURN (global anycast, free tier): set
+//     CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN. Short-lived
+//     credentials are generated here and cached.
+//  2. Any TURN server with static credentials: TURN_URL (comma-separated),
+//     TURN_USERNAME, TURN_CREDENTIAL.
+const STUN = { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] };
+const CF_TTL_SECONDS = 24 * 60 * 60;
+let cfCache = { servers: null, expires: 0 };
+
+async function cloudflareIceServers() {
+  const keyId = process.env.CLOUDFLARE_TURN_KEY_ID;
+  const token = process.env.CLOUDFLARE_TURN_API_TOKEN;
+  if (!keyId || !token) return null;
+  if (cfCache.servers && Date.now() < cfCache.expires) return cfCache.servers;
+  try {
+    const res = await fetch(
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ttl: CF_TTL_SECONDS }),
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json();
+    const servers = Array.isArray(body.iceServers) ? body.iceServers : [body.iceServers];
+    // Hand out credentials with at least 12 hours left so calls outlive them.
+    cfCache = { servers, expires: Date.now() + (CF_TTL_SECONDS / 2) * 1000 };
+    return servers;
+  } catch (err) {
+    console.error("Cloudflare TURN credentials failed:", err.message);
+    return cfCache.servers; // Stale but possibly still valid; else null.
+  }
+}
+
+async function iceServers() {
+  const list = [STUN];
+  const cf = await cloudflareIceServers();
+  if (cf) list.push(...cf);
   if (process.env.TURN_URL) {
     list.push({
-      urls: process.env.TURN_URL.split(","),
+      urls: process.env.TURN_URL.split(",").map((u) => u.trim()),
       username: process.env.TURN_USERNAME,
       credential: process.env.TURN_CREDENTIAL,
     });
@@ -30,7 +73,7 @@ function iceServers() {
   return list;
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   let urlPath;
   try {
     urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname);
@@ -40,7 +83,8 @@ const server = http.createServer((req, res) => {
   }
   if (urlPath === "/config.json") {
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify({ iceServers: iceServers() }));
+    const servers = await iceServers();
+    res.end(JSON.stringify({ iceServers: servers, relay: servers.some((s) => [].concat(s.urls).some((u) => /^turns?:/.test(u))) }));
     return;
   }
   const file = urlPath === "/" ? "index.html" : urlPath.slice(1);

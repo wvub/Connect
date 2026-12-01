@@ -29,6 +29,11 @@
   const muteBtn = $("muteBtn");
   const cameraBtn = $("cameraBtn");
   const flipBtn = $("flipBtn");
+  const speakerBtn = $("speakerBtn");
+  const videoCallBtn = $("videoCallBtn");
+  const voiceCallBtn = $("voiceCallBtn");
+  const joinForm = $("joinForm");
+  const newCallBtn = $("newCallBtn");
   const playBtn = $("playBtn");
   const remoteAudio = $("remoteAudio");
   const remoteVideo = $("remoteVideo");
@@ -48,10 +53,16 @@
   let roomId = null;
   let myName = CALLER;
   let iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
+  let relayAvailable = false;
   let timerId = null;
   let connectTimer = null;
   let callStart = 0;
   let leaving = false;
+  let linkRoom = new URLSearchParams(location.search).get("room");
+  let soundOn = true;
+  let outputs = [];
+  let outputIndex = 0;
+  let hintTimer = null;
 
   const remoteAudioStream = new MediaStream();
   const remoteVideoStream = new MediaStream();
@@ -64,9 +75,11 @@
     led.className = "led" + (ledState ? " " + ledState : "");
   }
 
-  function setHint(text) {
+  function setHint(text, autoHideMs) {
+    clearTimeout(hintTimer);
     hint.textContent = text || "";
     hint.hidden = !text;
+    if (text && autoHideMs) hintTimer = setTimeout(() => setHint(""), autoHideMs);
   }
 
   function channelFor(id) {
@@ -83,14 +96,26 @@
     linkInput.value = `${location.origin}${location.pathname}?room=${roomId}`;
   }
 
+  // Opened from Cookie's link, the big buttons join that call as Biscuit.
+  // Otherwise they start a new call as Cookie.
+  function setLobbyMode() {
+    const joining = !!linkRoom;
+    videoCallBtn.textContent = joining ? "JOIN WITH VIDEO" : "VIDEO CALL";
+    voiceCallBtn.textContent = joining ? "JOIN WITH VOICE" : "VOICE CALL";
+    joinForm.hidden = joining;
+    newCallBtn.hidden = !joining;
+    channelEl.textContent = joining ? channelFor(linkRoom) : "--";
+    peerNameEl.textContent = joining ? "HI BISCUIT" : "READY";
+    setStatus(joining ? `${CALLER} is calling` : "Pick a call", joining ? "wait" : "");
+  }
+
   function showLobby() {
     callView.hidden = true;
     lobby.hidden = false;
-    channelEl.textContent = "--";
-    peerNameEl.textContent = "READY";
-    setStatus("Pick a call");
+    linkRoom = null;
     setHint("");
     history.replaceState(null, "", location.pathname);
+    setLobbyMode();
   }
 
   function updateRemoteView() {
@@ -197,6 +222,50 @@
     updateLocalView();
   }
 
+  // ---------- Speaker ----------
+  // Where the browser lets a page pick the audio output (Chrome, Edge,
+  // Firefox on desktop and some Android phones), SPEAKER cycles through the
+  // outputs. Elsewhere (iPhone) the system picks the output, so SPEAKER
+  // turns the other person's sound on and off.
+  async function loadOutputs() {
+    outputs = [];
+    if (!("setSinkId" in HTMLMediaElement.prototype)) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const seen = new Set();
+      for (const d of devices) {
+        if (d.kind !== "audiooutput" || seen.has(d.groupId)) continue;
+        seen.add(d.groupId);
+        outputs.push(d);
+      }
+    } catch { outputs = []; }
+  }
+
+  async function onSpeaker() {
+    if (outputs.length > 1) {
+      outputIndex = (outputIndex + 1) % outputs.length;
+      const out = outputs[outputIndex];
+      try {
+        await remoteAudio.setSinkId(out.deviceId);
+        setHint(`Sound now plays on: ${out.label || "output " + (outputIndex + 1)}`, 3000);
+      } catch {
+        setHint("Couldn't switch the sound output.", 3000);
+      }
+      return;
+    }
+    soundOn = !soundOn;
+    remoteAudio.muted = !soundOn;
+    speakerBtn.textContent = soundOn ? "SPEAKER" : "SPKR OFF";
+    speakerBtn.setAttribute("aria-pressed", String(!soundOn));
+  }
+
+  function resetSpeaker() {
+    soundOn = true;
+    remoteAudio.muted = false;
+    speakerBtn.textContent = "SPEAKER";
+    speakerBtn.setAttribute("aria-pressed", "false");
+  }
+
   // ---------- Signaling ----------
   function signal(msg) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
@@ -292,10 +361,11 @@
     connectTimer = setTimeout(() => {
       if (pc && pc.connectionState !== "connected") {
         setStatus("Can't connect", "err");
-        setHint(
-          "The two devices can't reach each other directly. This usually happens on " +
-          "mobile data or office Wi-Fi. Try both on the same Wi-Fi, or add a TURN relay (see README)."
-        );
+        setHint(relayAvailable
+          ? "Still trying to connect. One of the networks may block calls entirely (some " +
+            "workplaces do). Try switching that phone between Wi-Fi and mobile data."
+          : "The two devices can't reach each other directly, which is common on mobile data " +
+            "and office Wi-Fi. The site needs a TURN relay to fix this (see README).");
       }
     }, CONNECT_TIMEOUT_MS);
 
@@ -439,10 +509,15 @@
       }
     }
     await detectCameras();
+    await loadOutputs();
 
     try {
       const res = await fetch("config.json", { cache: "no-store" });
-      if (res.ok) iceServers = (await res.json()).iceServers;
+      if (res.ok) {
+        const cfg = await res.json();
+        iceServers = cfg.iceServers;
+        relayAvailable = !!cfg.relay;
+      }
     } catch { /* keep default STUN */ }
 
     history.replaceState(null, "", `?room=${roomId}`);
@@ -462,12 +537,22 @@
     updateLocalView();
     muteBtn.setAttribute("aria-pressed", "false");
     muteBtn.textContent = "MUTE";
+    resetSpeaker();
     showLobby();
   }
 
   // ---------- Events ----------
-  $("videoCallBtn").addEventListener("click", () => start(randomRoom(), true, CALLER));
-  $("voiceCallBtn").addEventListener("click", () => start(randomRoom(), false, CALLER));
+  function startFromLobby(withVideo) {
+    if (linkRoom) start(linkRoom, withVideo, JOINER);
+    else start(randomRoom(), withVideo, CALLER);
+  }
+  videoCallBtn.addEventListener("click", () => startFromLobby(true));
+  voiceCallBtn.addEventListener("click", () => startFromLobby(false));
+  newCallBtn.addEventListener("click", () => {
+    linkRoom = null;
+    history.replaceState(null, "", location.pathname);
+    setLobbyMode();
+  });
 
   $("joinForm").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -497,17 +582,13 @@
 
   cameraBtn.addEventListener("click", () => setCamera(!camTrack));
   flipBtn.addEventListener("click", flipCamera);
+  speakerBtn.addEventListener("click", onSpeaker);
   $("hangupBtn").addEventListener("click", leave);
 
   playBtn.addEventListener("click", () => {
     remoteAudio.play().then(() => { playBtn.hidden = true; }).catch(() => {});
   });
 
-  // Opened from a shared link: this person is Biscuit; one tap joins.
-  const linkRoom = new URLSearchParams(location.search).get("room");
-  if (linkRoom) {
-    $("roomInput").value = linkRoom;
-    setStatus("Tap join");
-    peerNameEl.textContent = "Hi Biscuit";
-  }
+  if (linkRoom && !/^[A-Za-z0-9_-]{1,64}$/.test(linkRoom)) linkRoom = null;
+  setLobbyMode();
 })();

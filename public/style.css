@@ -192,7 +192,10 @@ input::placeholder { color: #55663a; }
 .share { display: flex; flex-direction: column; gap: 8px; }
 .share[hidden] { display: none; }
 .controls { display: flex; gap: 10px; flex-wrap: wrap; }
-.controls .key { flex: 1 1 0; min-width: 72px; padding: 0 8px; }
+.controls .key { flex: 1 1 0; min-width: 60px; padding: 0 6px; font-size: 13px; }
+.controls #hangupBtn { flex-basis: 100%; height: 56px; font-size: 17px; }
+.textlink { align-self: center; background: none; border: none; padding: 8px; color: var(--brown); font: 14px "Archivo Black", system-ui, sans-serif; text-decoration: underline; cursor: pointer; }
+.textlink[hidden], .join[hidden] { display: none; }
 #playBtn { width: 100%; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }

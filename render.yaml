@@ -10,7 +10,13 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
-      # Optional TURN relay for strict networks, set these in the Render dashboard:
+      # TURN relay so calls connect on every network (see README).
+      # Recommended: Cloudflare TURN. Set both in the Render dashboard.
+      - key: CLOUDFLARE_TURN_KEY_ID
+        sync: false
+      - key: CLOUDFLARE_TURN_API_TOKEN
+        sync: false
+      # Or any other TURN server with fixed credentials:
       - key: TURN_URL
         sync: false
       - key: TURN_USERNAME
