@@ -147,6 +147,8 @@ input:focus-visible { outline: 3px solid var(--brown); outline-offset: 2px; }
 }
 .pill svg { width: 18px; height: 18px; }
 .pill.wide { width: 100%; }
+.tap-to-hear { height: 56px; background: var(--amber); color: var(--brown); font-size: 16px; animation: blink 1.2s ease-in-out infinite; }
+.hint { white-space: pre-line; }
 .pill[hidden] { display: none; }
 .textlink { align-self: center; background: none; border: none; padding: 6px; color: var(--brown); font-weight: 700; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .textlink[hidden] { display: none; }
