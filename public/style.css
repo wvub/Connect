@@ -146,13 +146,70 @@ input::placeholder { color: var(--lcd-dim); }
   user-select: all; -webkit-user-select: all;
 }
 .share { gap: 6px; }
-/* While waiting with the code on screen, nobody is in the porthole yet:
-   make it smaller so the code and End call fit on one phone screen. */
-.call:has(#share:not([hidden])) .porthole { width: min(200px, 56vw, 26vh); }
-@media (max-height: 620px) {
-  .call { gap: 10px; }
-  .call:has(#share:not([hidden])) .porthole { width: 104px; }
+/* ---------- Binoculars: two people in the lenses, you in the hub ---------- */
+/* Proportions are in % of the stage, whose height is 58% of its width:
+   lenses 46% of the width, hub 25%, the bridge joining them behind. */
+.binos { position: relative; width: 100%; aspect-ratio: 100 / 58; margin-top: 2px; }
+.bino-bar {
+  position: absolute; left: 18%; right: 18%; top: 20.7%; height: 37.9%;
+  border-radius: 999px; background: var(--rubber);
+  box-shadow: inset 0 2px 0 rgba(255,255,255,.08), 0 5px 0 var(--orange-deep);
 }
+.seat { position: absolute; top: 0; width: 46%; display: flex; flex-direction: column; align-items: center; gap: 6px; --c: #7a5a40; }
+#seatL { left: 0; }
+#seatR { right: 0; }
+.bino-lens {
+  position: relative; width: 100%; aspect-ratio: 1; border-radius: 50%; overflow: hidden;
+  background: #0d0d10; border: 8px solid var(--rubber);
+  outline: 4px solid var(--c); outline-offset: -1px;
+  box-shadow: 0 6px 0 var(--orange-deep);
+  transition: box-shadow .15s;
+}
+.bino-lens video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.bino-lens video[hidden] { display: none; }
+.seat.talking .bino-lens, .hub.talking { box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 55%, transparent), 0 0 26px var(--c); }
+.seat.empty .bino-lens { opacity: .75; }
+.seat.empty .tag { opacity: .7; }
+.hub {
+  position: absolute; left: 50%; top: 18%; width: 25%; aspect-ratio: 1; transform: translateX(-50%);
+  border-radius: 50%; overflow: hidden; z-index: 2; --c: var(--orange-hi);
+  background: var(--brown); border: 4px solid var(--c); box-shadow: 0 0 0 6px var(--rubber);
+  display: flex; align-items: center; justify-content: center;
+}
+.hub video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hub video.mirror { transform: scaleX(-1); }
+.hub video[hidden] { display: none; }
+.hub-initial { font: 800 26px "Archivo", sans-serif; color: var(--cream); text-transform: uppercase; }
+.tag {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  padding: 3px 10px 3px 6px; border-radius: 999px;
+  background: var(--brown); color: var(--cream);
+  font: 800 12px "Archivo", sans-serif; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
+}
+.tag .nm { overflow: hidden; text-overflow: ellipsis; }
+.tag i { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--c); }
+.tag .mic { width: 13px; height: 13px; color: #ff6b6b; }
+.tag .mic[hidden] { display: none; }
+.you-tag { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); z-index: 3; --c: var(--hub-c, var(--orange-hi)); }
+
+.name-field { display: flex; flex-direction: column; gap: 6px; }
+/* Very short screens (iPhone SE): drop the decorative grille on the home
+   page and shrink the binoculars so everything fits without scrolling. */
+@media (max-height: 620px) {
+  .lobby > .grille { display: none; }
+  .call { gap: 10px; }
+  .binos { width: 80%; align-self: center; }
+}
+#nameInput {
+  height: 48px; padding: 0 14px; border: none; border-radius: 14px;
+  background: var(--cream); color: var(--brown);
+  font: 700 17px "Archivo", system-ui, sans-serif;
+  box-shadow: inset 0 2px 4px rgba(0,0,0,.15);
+}
+#nameInput::placeholder { color: #a07a60; font-weight: 500; }
+#nameInput:focus-visible { outline: 3px solid var(--brown); outline-offset: 2px; }
+.msg .who i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: var(--c); vertical-align: 1px; }
+.msg.theirs .text { border-left: 3px solid var(--c, transparent); }
 input:focus-visible { outline: 3px solid var(--brown); outline-offset: 2px; }
 .pill {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;

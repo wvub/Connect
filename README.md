@@ -14,12 +14,20 @@ npm start
 # open http://localhost:3000
 ```
 
-1. Click **Start video call** (or **Start voice call**) and allow microphone and camera access.
-   The radio shows a 6-character call code, like **K7P-4QX**.
-2. Tell the other person (Biscuit) the code. They open the home page, type the code into the
-   **Link or room code** box (any case, spaces or dashes are fine) and tap **Join**.
-   Codes never contain 0, O, 1 or I, so they're easy to read out. After 10 wrong codes in
-   10 minutes, a visitor has to wait before trying again.
+1. Type your name (remembered on your phone; leave it empty to be Cookie, Biscuit or Cupcake),
+   then click **Start video call** (or **Start voice call**). The radio shows a 6-character
+   call code, like **K7P-4QX**.
+2. Up to two more people open the home page, type the code into the **Link or room code** box
+   and tap **Join**. Codes never contain 0, O, 1 or I, so they're easy to read out. After 10
+   wrong codes in 10 minutes, a visitor has to wait before trying again.
+
+**Group calls (up to 3 people).** The screen shows *binoculars*: the other two people in the
+lenses, you in the centre hub. Everyone has a seat colour (orange, blue, green) and a name tag;
+whoever is talking glows and appears on the LCD as **NAME TALKING**; a crossed-out mic shows
+who is muted. Each phone connects directly to each of the others (a mesh), so calls stay
+peer-to-peer and end-to-end encrypted. Through the relay, a 3-person call uses about twice the
+data of a 2-person call.
+
 3. Tap **Chat** to send messages. They go straight to the other phone over the call's
    encrypted connection, never through the server, and aren't stored. New messages flash on
    the radio's screen with an unread badge, and you'll see when the other person is typing.

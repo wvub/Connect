@@ -1,4 +1,4 @@
-// Static file server + WebSocket signaling + TURN credentials for 1:1 calls.
+// Static file server + WebSocket signaling + TURN credentials for calls of up to 3 people.
 // Media never passes through here: it flows browser-to-browser.
 const http = require("http");
 const fs = require("fs");
@@ -8,7 +8,7 @@ const { WebSocketServer } = require("ws");
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, "public");
-const MAX_PEERS = 2;
+const MAX_PEERS = 3; // group calls: everyone connects directly to everyone (mesh)
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -149,10 +149,24 @@ function leave(ws) {
   const room = rooms.get(ws.roomId);
   if (!room) return;
   room.delete(ws);
-  for (const peer of room) send(peer, { type: "peer-left" });
+  for (const peer of room) send(peer, { type: "peer-left", id: ws.id });
   if (room.size === 0) rooms.delete(ws.roomId);
   ws.roomId = null;
 }
+
+// Each person in a call has an id (to address messages), a seat 0-2 (which
+// sets their colour and default name on every phone) and the name they typed.
+function cleanName(name) {
+  return String(name || "").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 20);
+}
+
+function freeSeat(room) {
+  const taken = new Set([...room].map((p) => p.seat));
+  for (let seat = 0; seat < MAX_PEERS; seat++) if (!taken.has(seat)) return seat;
+  return -1;
+}
+
+const info = (ws) => ({ id: ws.id, name: ws.name, seat: ws.seat });
 
 // Wrong-code limit: codes are short, so stop anyone guessing them.
 const MISS_LIMIT = 10;
@@ -183,6 +197,7 @@ wss.on("connection", (ws, req) => {
   ws.ip = String(
     req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.socket.remoteAddress || ""
   ).split(",")[0].trim();
+  ws.id = crypto.randomBytes(6).toString("hex");
   ws.isAlive = true;
   ws.on("pong", () => (ws.isAlive = true));
 
@@ -225,20 +240,32 @@ wss.on("connection", (ws, req) => {
         send(ws, { type: "room-full" });
         return;
       }
+      ws.name = cleanName(msg.name);
+      ws.seat = freeSeat(room);
       room.add(ws);
       rooms.set(roomId, room);
       ws.roomId = roomId;
-      // The second peer to arrive is "polite" in perfect negotiation.
-      send(ws, { type: "joined", polite: room.size > 1, peers: room.size - 1 });
-      for (const peer of room) if (peer !== ws) send(peer, { type: "peer-joined" });
+      // The newcomer is "polite" towards everyone already here (perfect
+      // negotiation); the people already here make the offers.
+      const others = [...room].filter((p) => p !== ws);
+      send(ws, { type: "joined", id: ws.id, seat: ws.seat, peers: others.map(info) });
+      for (const peer of others) send(peer, { type: "peer-joined", ...info(ws) });
       return;
     }
 
-    // Relay everything else (description / candidate / video state / hangup) to the other peer.
+    // Relay connection setup to one person ("to"), or a hang-up to everyone.
     if (["description", "candidate", "video", "hangup"].includes(msg.type)) {
       const room = rooms.get(ws.roomId);
       if (!room) return;
-      for (const peer of room) if (peer !== ws) send(peer, msg);
+      const out = { type: msg.type, from: ws.id };
+      if (msg.description !== undefined) out.description = msg.description;
+      if (msg.candidate !== undefined) out.candidate = msg.candidate;
+      if (msg.on !== undefined) out.on = !!msg.on;
+      for (const peer of room) {
+        if (peer === ws) continue;
+        if (msg.to && peer.id !== msg.to) continue;
+        send(peer, out);
+      }
     }
   });
 
