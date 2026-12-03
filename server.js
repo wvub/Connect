@@ -128,6 +128,45 @@ const maintenance = {
   on: process.env.MAINTENANCE === "1",
   message: String(process.env.MAINTENANCE_MESSAGE || "").slice(0, 120),
 };
+// ---------- Relay data meter ----------
+// 1. Live: phones report bytes through their own relay allocation.
+// 2. Billing cycle total: read from Metered's API when METERED_APP (your
+//    app name, e.g. "connectcalls") and METERED_SECRET_KEY are set.
+const relayUsage = { sinceStart: 0 };
+const METERED_APP = String(process.env.METERED_APP || "").trim().replace(/^https?:\/\//, "").replace(/\.metered\.live.*$/, "");
+const METERED_SECRET_KEY = String(process.env.METERED_SECRET_KEY || "").trim();
+let metered = { configured: !!(METERED_APP && METERED_SECRET_KEY), ok: false, usedGB: null, quotaGB: null, error: "", at: 0 };
+let meteredLoading = false;
+
+function pickNumber(obj, words) {
+  for (const [k, v] of Object.entries(obj || {})) {
+    const key = k.toLowerCase();
+    if (words.every((w) => key.includes(w)) && Number.isFinite(Number(v))) return Number(v);
+  }
+  return null;
+}
+
+async function refreshMetered(force = false) {
+  if (!metered.configured || meteredLoading) return;
+  if (!force && Date.now() - metered.at < 5 * 60 * 1000) return;
+  meteredLoading = true;
+  try {
+    const url = `https://${encodeURIComponent(METERED_APP)}.metered.live/api/v1/turn/current_usage?secretKey=${encodeURIComponent(METERED_SECRET_KEY)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`Metered answered ${res.status}${body && body.message ? ": " + String(body.message).slice(0, 80) : ""}`);
+    const usedGB = pickNumber(body, ["usage"]);
+    const quotaGB = pickNumber(body, ["quota"]);
+    if (usedGB == null) throw new Error("Metered's reply had no usage figure");
+    metered = { ...metered, ok: true, usedGB, quotaGB, error: "", at: Date.now() };
+  } catch (err) {
+    // Never echo the URL (it contains the secret key).
+    metered = { ...metered, ok: false, error: String(err.message || err).replace(METERED_SECRET_KEY, "***"), at: Date.now() };
+  } finally {
+    meteredLoading = false;
+  }
+}
+
 const cleanText = (t) => String(t || "").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
 
 function clientIp(req) {
@@ -363,6 +402,18 @@ wss.on("connection", (ws, req) => {
       return;
     }
 
+    if (msg.type === "usage") {
+      if (!ws.roomId) return;
+      const now = Date.now();
+      const bytes = Math.min(Math.max(Number(msg.bytes) || 0, 0), 50e6); // sanity cap per report
+      const dt = Math.max((now - (ws.usageAt || now - 2000)) / 1000, 0.5);
+      ws.relayBps = (ws.relayBps || 0) * 0.5 + (bytes / dt) * 0.5; // bytes per second, smoothed
+      ws.route = msg.route === "relay" || msg.route === "direct" ? msg.route : null;
+      ws.usageAt = now;
+      relayUsage.sinceStart += bytes;
+      return;
+    }
+
     if (typeof msg.type === "string" && msg.type.startsWith("admin-")) {
       handleAdmin(ws, msg);
       return;
@@ -390,12 +441,29 @@ wss.on("connection", (ws, req) => {
 // ---------- Admin: live view and actions ----------
 // Shows what is happening right now; nothing is stored. Calls are
 // end-to-end encrypted between phones, so the server can't see or hear them.
+function liveRoute(ws, now) {
+  return ws.route && now - (ws.usageAt || 0) < 10000 ? ws.route : null;
+}
+
+function relayNow(now) {
+  let people = 0, bps = 0;
+  for (const room of rooms.values()) {
+    for (const p of room) {
+      if (liveRoute(p, now) !== "relay") continue;
+      people++;
+      bps += p.relayBps || 0;
+    }
+  }
+  return { people, bytesPerMin: Math.round(bps * 60) };
+}
+
 function adminSnapshot() {
+  refreshMetered();
   const now = Date.now();
   const calls = [...rooms.entries()].map(([code, room]) => ({
     code,
     ageMs: now - (room.createdAt || now),
-    people: [...room].map((p) => ({ id: p.id, name: p.name, seat: p.seat, ageMs: now - (p.joinedAt || now) })),
+    people: [...room].map((p) => ({ id: p.id, name: p.name, seat: p.seat, ageMs: now - (p.joinedAt || now), route: liveRoute(p, now) })),
   })).sort((a, b) => b.ageMs - a.ageMs);
   let blocked = 0;
   for (const m of misses.values()) if (now < m.resetAt && m.count >= MISS_LIMIT) blocked++;
@@ -405,6 +473,9 @@ function adminSnapshot() {
     online: calls.reduce((n, c) => n + c.people.length, 0),
     uptimeMs: now - startedAt,
     relay: !!(process.env.TURN_URL || process.env.CLOUDFLARE_TURN_KEY_ID),
+    relayNow: relayNow(now),
+    relaySinceStart: relayUsage.sinceStart,
+    metered: { configured: metered.configured, ok: metered.ok, usedGB: metered.usedGB, quotaGB: metered.quotaGB, error: metered.error, ageMs: metered.at ? now - metered.at : null },
     blocked,
     maintenance: maintenance.on,
     maintenanceMessage: maintenance.message,
@@ -460,6 +531,8 @@ function handleAdmin(ws, msg) {
     const ppl = [...rooms.values()].flatMap((room) => [...room]);
     for (const p of ppl) send(p, { type: "ended-by-admin" });
     for (const p of ppl) leave(p);
+  } else if (msg.type === "admin-refresh-usage") {
+    refreshMetered(true).then(pushAdminState);
   } else if (msg.type === "admin-logout") {
     adminTokens.delete(ws.adminToken);
     ws.admin = false;
