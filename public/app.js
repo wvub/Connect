@@ -96,11 +96,12 @@
 
   try { myName = cleanName(localStorage.getItem(NAME_KEY)); } catch { myName = ""; }
   nameInput.value = myName;
-  nameInput.addEventListener("input", () => {
-    myName = cleanName(nameInput.value);
-    try { localStorage.setItem(NAME_KEY, myName); } catch { /* private mode */ }
-    if (!roomId) setLobbyMode();
-  });
+  // The name is remembered when a call starts (not while typing), so the
+  // secret admin name is never saved on the phone or shown on the LCD.
+  function savedName() {
+    try { return cleanName(localStorage.getItem(NAME_KEY)); } catch { return ""; }
+  }
+  nameInput.addEventListener("input", () => { myName = cleanName(nameInput.value); });
 
   // ---------- UI helpers ----------
   // Buttons hold an icon and a label: change them without wiping the markup.
@@ -238,7 +239,8 @@
 
   function setLobbyMode() {
     channelEl.textContent = "CH --";
-    peerNameEl.textContent = myName ? `Hi ${myName}` : "Ready";
+    const greet = savedName();
+    peerNameEl.textContent = greet ? `Hi ${greet}` : "Ready";
     setStatus("Pick a call");
   }
 
@@ -247,6 +249,7 @@
     lobby.hidden = false;
     setHint("");
     setLobbyMode();
+    checkStatus(); // maintenance may have started meanwhile
   }
 
   function updateLocalView() {
@@ -801,6 +804,21 @@
         setStatus("Too many tries", "err");
         setHint("Too many wrong codes. Wait 10 minutes and try again.");
         break;
+      case "announce":
+        flashStatus(`Admin: ${msg.text}`, 8000);
+        setHint(`Announcement: ${msg.text}`, 10000);
+        buzz([60, 40, 60]);
+        break;
+      case "ended-by-admin":
+      case "removed-by-admin":
+        leave();
+        peerNameEl.textContent = "Call ended";
+        setStatus(msg.type === "ended-by-admin" ? "Ended by admin" : "Removed by admin", "err");
+        break;
+      case "maintenance":
+        leave();
+        applyMaintenance(true, msg.message);
+        break;
       case "code-taken":
         // Someone already uses this code (very rare): pick another one.
         roomId = newCode();
@@ -1207,6 +1225,7 @@
     }
 
     myName = cleanName(nameInput.value);
+    try { localStorage.setItem(NAME_KEY, myName); } catch { /* private mode */ }
     joinMode = mode;
     hadCompany = false;
     leaving = false;
@@ -1289,8 +1308,22 @@
   videoCallBtn.addEventListener("click", () => start(newCode(), true, "create"));
   voiceCallBtn.addEventListener("click", () => start(newCode(), false, "create"));
 
-  $("joinForm").addEventListener("submit", (e) => {
+  $("joinForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    // Hidden admin door: a long name (12+ characters) and a 6-digit number.
+    // The server checks both; a wrong guess looks like any wrong code.
+    const rawName = nameInput.value.trim();
+    const rawCode = roomInput.value.trim();
+    if (/^\d{6}$/.test(rawCode) && rawName.length >= 12) {
+      const token = await adminLogin(rawName, rawCode);
+      if (token) { openAdmin(token); return; }
+      // Not the admin: answer exactly like a wrong call code, without
+      // starting anything or saving/showing the name that was typed.
+      setStatus("Wrong code", "err");
+      setHint(`No call found with code ${formatCode(rawCode)}. Check the code and try again.`);
+      return;
+    }
+    if (maintenanceOn) { applyMaintenance(true, lastMaintMessage); return; }
     // Accepts the code in any style (abc 234, ABC-234) or a pasted link.
     let text = roomInput.value.trim();
     try { text = new URL(text).searchParams.get("room") || text; } catch { /* not a link */ }
@@ -1337,6 +1370,176 @@
     buzz([80, 60, 80]); // in the tap itself, so iPhone allows its haptic
     leave();
   });
+
+  // ---------- Admin panel ----------
+  // Live view of calls happening right now and four actions: end a call,
+  // remove a person, announce to everyone on a call, pause new calls.
+  // Nothing is stored, and calls stay end-to-end encrypted: the panel only
+  // knows who is in which call, never what they say or show.
+  const adminEl = $("admin");
+  let adminWs = null;
+  let adminToken = null;
+  let adminState = null;
+
+  async function adminLogin(name, pin) {
+    try {
+      const res = await fetch("admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, pin }),
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data && data.ok ? data.token : null;
+    } catch { return null; }
+  }
+
+  function adminSend(msg) {
+    if (adminWs && adminWs.readyState === WebSocket.OPEN) adminWs.send(JSON.stringify({ ...msg, token: adminToken }));
+  }
+
+  function openAdmin(token) {
+    adminToken = token;
+    // Forget the secret name and code: put back the normal saved name.
+    nameInput.value = savedName();
+    myName = nameInput.value;
+    roomInput.value = "";
+    lobby.hidden = true;
+    callView.hidden = true;
+    adminEl.hidden = false;
+    setHint("");
+    channelEl.textContent = "ADMIN";
+    peerNameEl.textContent = "Admin panel";
+    setStatus("Connecting", "wait");
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    adminWs = new WebSocket(`${proto}//${location.host}`);
+    adminWs.onopen = () => adminSend({ type: "admin-hello" });
+    adminWs.onmessage = ({ data }) => {
+      let msg;
+      try { msg = JSON.parse(data); } catch { return; }
+      if (msg.type === "admin-state") { adminState = msg; renderAdmin(); }
+      else if (msg.type === "admin-denied") {
+        closeAdmin(false);
+        setStatus("Admin session ended", "err");
+        setHint("Your admin session has ended. Sign in again to continue.", 6000);
+      }
+    };
+    adminWs.onclose = () => { if (adminToken) setStatus("Admin offline · reopen", "err"); };
+  }
+
+  function closeAdmin(logout = true) {
+    if (logout) adminSend({ type: "admin-logout" });
+    adminToken = null;
+    if (adminWs) { adminWs.onclose = null; adminWs.close(); adminWs = null; }
+    adminState = null;
+    adminEl.hidden = true;
+    showLobby();
+  }
+
+  function fmtAge(ms) {
+    const s = Math.floor(ms / 1000);
+    if (s < 3600) return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    const h = Math.floor(s / 3600);
+    return h < 48 ? `${h}h ${Math.floor((s % 3600) / 60)}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+  }
+
+  function renderAdmin() {
+    const st = adminState;
+    if (!st) return;
+    $("aCalls").textContent = String(st.calls.length);
+    $("aOnline").textContent = String(st.online);
+    $("aUptime").textContent = fmtAge(st.uptimeMs);
+    $("aRelay").textContent = st.relay ? "On" : "Off";
+    $("aBlocked").textContent = st.blocked ? `${st.blocked} blocked for wrong codes` : "";
+    const maint = $("aMaint");
+    maint.setAttribute("aria-pressed", String(st.maintenance));
+    maint.textContent = st.maintenance ? "Maintenance ON · tap to turn off" : "Turn on maintenance mode";
+    const msgBox = $("aMaintMsg");
+    if (document.activeElement !== msgBox && st.maintenance) msgBox.value = st.maintenanceMessage || "";
+    $("aEndAll").disabled = st.calls.length === 0;
+    setStatus(`${st.calls.length} call${st.calls.length === 1 ? "" : "s"} · ${st.online} online${st.maintenance ? " · maintenance" : ""}`, st.maintenance ? "wait" : "on");
+    $("aEmpty").hidden = st.calls.length > 0;
+    const list = $("aCallList");
+    list.replaceChildren(...st.calls.map((call) => {
+      const li = document.createElement("li");
+      li.className = "admin-call";
+      const top = document.createElement("div");
+      top.className = "admin-call-top";
+      const code = document.createElement("b");
+      code.textContent = formatCode(call.code);
+      const meta = document.createElement("span");
+      meta.textContent = `${call.people.length} ${call.people.length === 1 ? "person" : "people"} · ${fmtAge(call.ageMs)}`;
+      top.append(code, meta);
+      const ppl = document.createElement("div");
+      ppl.className = "admin-people";
+      for (const person of call.people) {
+        const chip = document.createElement("span");
+        chip.className = "person";
+        chip.style.setProperty("--c", colorOf(person.seat));
+        const dot = document.createElement("i");
+        const nm = document.createElement("span");
+        nm.textContent = person.name || DEFAULT_NAMES[person.seat] || "Guest";
+        const kick = document.createElement("button");
+        kick.type = "button";
+        kick.setAttribute("aria-label", `Remove ${nm.textContent} from the call`);
+        kick.innerHTML = '<svg><use href="#i-close"/></svg>';
+        const kickKey = "kick:" + person.id;
+        if (armed.has(kickKey)) kick.style.background = "var(--red)";
+        kick.addEventListener("click", () => {
+          if (confirmTap(kickKey)) adminSend({ type: "admin-kick", id: person.id });
+        });
+        chip.append(dot, nm, kick);
+        ppl.append(chip);
+      }
+      const end = document.createElement("button");
+      end.type = "button";
+      end.className = "admin-end";
+      const endKey = "end:" + call.code;
+      end.textContent = armed.has(endKey) ? "Tap again to end" : "End call";
+      end.addEventListener("click", () => {
+        if (confirmTap(endKey)) adminSend({ type: "admin-end", room: call.code });
+      });
+      li.append(top, ppl, end);
+      return li;
+    }));
+  }
+
+  // Destructive buttons need a second tap within 3 s (no pop-up dialogs).
+  // The "armed" state is kept by action, so the panel's 2-second refresh
+  // doesn't reset it between the two taps.
+  const armed = new Map(); // action key -> timer
+  function confirmTap(key) {
+    if (armed.has(key)) {
+      clearTimeout(armed.get(key));
+      armed.delete(key);
+      renderAdmin();
+      return true;
+    }
+    armed.set(key, setTimeout(() => { armed.delete(key); renderAdmin(); renderEndAll(); }, 3000));
+    renderAdmin();
+    renderEndAll();
+    return false;
+  }
+  function renderEndAll() {
+    $("aEndAll").textContent = armed.has("end-all") ? "Tap again to end every call" : "End all calls";
+  }
+
+  $("aAnnounce").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("aText").value.trim();
+    if (!text) return;
+    adminSend({ type: "admin-announce", text });
+    $("aText").value = "";
+    flashStatus("Announcement sent", 2500);
+  });
+  $("aMaint").addEventListener("click", () => {
+    adminSend({ type: "admin-maintenance", on: !(adminState && adminState.maintenance), message: $("aMaintMsg").value.trim() });
+  });
+  $("aEndAll").addEventListener("click", () => {
+    if (confirmTap("end-all")) { renderEndAll(); adminSend({ type: "admin-end-all" }); }
+  });
+  $("aExit").addEventListener("click", () => closeAdmin(true));
 
   // ---------- Haptics ----------
   // Android: navigator.vibrate. iPhone Safari has no vibrate(), but toggling
@@ -1420,6 +1623,38 @@
     if (anyConnected()) keepAwake();
     if (micTrack && (micTrack.readyState === "ended" || micTrack.muted)) recoverMic("back to page");
   });
+
+  // ---------- Maintenance mode (home page) ----------
+  let maintenanceOn = false;
+  let lastMaintMessage = "";
+  function applyMaintenance(on, message) {
+    maintenanceOn = on;
+    lastMaintMessage = message || "";
+    // Join stays usable: it's also the admin door (needed to turn this off).
+    for (const b of [videoCallBtn, voiceCallBtn]) b.disabled = on;
+    if (lobby.hidden) return;
+    if (on) {
+      channelEl.textContent = "CH --";
+      peerNameEl.textContent = "Maintenance";
+      setStatus("Calls are paused", "wait");
+      setHint(`We're doing some maintenance, so calls are paused for now.${message ? " " + message : " Please try again a bit later."}`);
+    } else {
+      setLobbyMode();
+      setHint("");
+    }
+  }
+  async function checkStatus() {
+    if (lobby.hidden) return;
+    try {
+      const res = await fetch("status.json", { cache: "no-store" });
+      if (!res.ok) return;
+      const st = await res.json();
+      if (st.maintenance !== maintenanceOn || st.maintenance) applyMaintenance(!!st.maintenance, st.message || "");
+    } catch { /* offline: leave as is */ }
+  }
+  checkStatus();
+  setInterval(checkStatus, 20000);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkStatus(); });
 
   // Old links (?room=...) no longer join anything: keep the address clean.
   if (location.search) history.replaceState(null, "", location.pathname);

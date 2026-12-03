@@ -137,6 +137,35 @@
         </div>
         <button id="playBtn" type="button" class="pill wide tap-to-hear" hidden><svg><use href="#i-speaker"/></svg>Tap to hear the call</button>
       </section>
+
+      <section id="admin" class="admin" hidden aria-label="Admin panel">
+        <div class="admin-stats">
+          <div class="stat"><b id="aCalls">0</b><span>Calls now</span></div>
+          <div class="stat"><b id="aOnline">0</b><span>People on calls</span></div>
+          <div class="stat"><b id="aUptime">–</b><span>Server up</span></div>
+          <div class="stat"><b id="aRelay">–</b><span>Relay</span></div>
+        </div>
+        <div class="admin-block">
+          <div class="admin-head"><span class="label">Live calls</span><span class="admin-note" id="aBlocked"></span></div>
+          <ol class="admin-calls" id="aCallList"></ol>
+          <p class="admin-empty" id="aEmpty">No calls right now.</p>
+        </div>
+        <form class="admin-announce" id="aAnnounce" autocomplete="off">
+          <label class="label" for="aText">Announce to everyone on a call</label>
+          <div class="row">
+            <input id="aText" maxlength="120" placeholder="e.g. Server update in 5 min">
+            <button type="submit" class="pill">Send</button>
+          </div>
+        </form>
+        <div class="admin-block maint">
+          <label class="label" for="aMaintMsg">Maintenance mode</label>
+          <input id="aMaintMsg" maxlength="120" placeholder="Message, e.g. Back in 10 min">
+          <button id="aMaint" class="cta" type="button" aria-pressed="false">Turn on maintenance mode</button>
+          <p class="admin-note">No new calls can start or be joined. Calls already running can finish.</p>
+        </div>
+        <button id="aEndAll" class="admin-end wide" type="button">End all calls</button>
+        <button id="aExit" class="textlink" type="button">Exit admin panel</button>
+      </section>
     </div>
     <footer class="foot">
       <span class="secure"><svg><use href="#i-lock"/></svg>End-to-end encrypted</span>
