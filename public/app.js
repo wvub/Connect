@@ -474,8 +474,14 @@
     p.d.lastOut = audioOut;
     const lossPct = audioIn ? ((lostIn / (audioIn + lostIn)) * 100).toFixed(1) : "0";
     const proto = local ? local.candidateType + "/" + (local.relayProtocol || local.protocol || "?") : "?";
+    // Relay data: count only traffic through *this phone's own* relay
+    // allocation, so a relayed call is never counted twice.
+    const bytes = (pair.bytesSent || 0) + (pair.bytesReceived || 0);
+    let relayBytes = 0;
+    if (local && local.candidateType === "relay" && p.d.lastBytes != null && bytes >= p.d.lastBytes) relayBytes = bytes - p.d.lastBytes;
+    p.d.lastBytes = bytes;
     return {
-      relayed, rtt,
+      relayed, rtt, relayBytes,
       line: `${nameOf(p)}: out ${outRate}/s · in ${inRate}/s · lost ${lossPct}% · ${proto} · ${rtt == null ? "?" : Math.round(rtt * 1000) + "ms"}`,
     };
   }
@@ -483,6 +489,14 @@
   async function pollAll() {
     const list = people().filter((p) => p.everConnected);
     const results = (await Promise.all(list.map(pollPeer))).filter(Boolean);
+    // Tell the server how much went through the relay (for the admin's meter).
+    if (results.length) {
+      signal({
+        type: "usage",
+        bytes: results.reduce((n, r) => n + r.relayBytes, 0),
+        route: results.some((r) => r.relayed) ? "relay" : "direct",
+      });
+    }
     if (results.length) {
       // The meter shows the weakest connection.
       const worst = results.reduce((a, b) => ((b.rtt || 0) > (a.rtt || 0) ? b : a));
@@ -1458,6 +1472,7 @@
     $("aUptime").textContent = fmtAge(st.uptimeMs);
     $("aRelay").textContent = st.relay ? "On" : "Off";
     $("aBlocked").textContent = st.blocked ? `${st.blocked} blocked for wrong codes` : "";
+    renderRelayMeter(st);
     const maint = $("aMaint");
     maint.setAttribute("aria-pressed", String(st.maintenance));
     maint.textContent = st.maintenance ? "Maintenance ON · tap to turn off" : "Turn on maintenance mode";
@@ -1484,6 +1499,14 @@
       code.textContent = formatCode(call.code);
       const meta = document.createElement("span");
       meta.textContent = `${call.people.length} ${call.people.length === 1 ? "person" : "people"} · ${fmtAge(call.ageMs)}`;
+      const routes = call.people.map((x) => x.route);
+      const route = routes.includes("relay") ? "relay" : routes.includes("direct") ? "direct" : null;
+      if (route) {
+        const badge = document.createElement("span");
+        badge.className = "route " + route;
+        badge.textContent = route === "relay" ? "RELAY" : "DIRECT";
+        meta.append(badge);
+      }
       top.append(code, meta);
       const ppl = document.createElement("div");
       ppl.className = "admin-people";
@@ -1517,6 +1540,46 @@
       li.append(top, ppl, end);
       return li;
     }));
+  }
+
+  function fmtBytes(b) {
+    if (b >= 1e9) return (b / 1e9).toFixed(2) + " GB";
+    if (b >= 1e6) return (b / 1e6).toFixed(1) + " MB";
+    if (b >= 1e3) return Math.round(b / 1e3) + " KB";
+    return Math.round(b) + " B";
+  }
+
+  function renderRelayMeter(st) {
+    const m = st.metered || {};
+    const bar = $("rBar");
+    const warn = $("rWarn");
+    let pct = null;
+    if (m.ok && m.quotaGB) pct = Math.min(100, (m.usedGB / m.quotaGB) * 100);
+    bar.style.width = pct == null ? "0" : pct.toFixed(1) + "%";
+    bar.className = pct >= 90 ? "red" : pct >= 70 ? "amber" : "";
+    if (!m.configured) {
+      $("rMain").textContent = "Monthly total: not connected";
+    } else if (m.ok) {
+      $("rMain").textContent = `${fmtBytes(m.usedGB * 1e9)} used` + (m.quotaGB ? ` of ${fmtBytes(m.quotaGB * 1e9)} (${pct.toFixed(0)}%)` : "");
+    } else {
+      $("rMain").textContent = "Monthly total: couldn't read";
+    }
+    const live = st.relayNow || { people: 0, bytesPerMin: 0 };
+    const lines = [
+      live.people
+        ? `Right now: ${live.people} ${live.people === 1 ? "person" : "people"} through the relay · ${fmtBytes(live.bytesPerMin)}/min`
+        : "Right now: nobody is using the relay",
+      `Since the server started: ${fmtBytes(st.relaySinceStart || 0)}`,
+    ];
+    if (m.configured && m.ok && m.ageMs != null) lines.push(`Metered figure from ${Math.max(0, Math.round(m.ageMs / 60000))} min ago`);
+    if (!m.configured) lines.push("Add METERED_APP and METERED_SECRET_KEY in Render to see this billing cycle's total.");
+    else if (!m.ok && m.error) lines.push(m.error);
+    $("rLive").textContent = lines.join("\n");
+    warn.hidden = !(pct >= 70);
+    warn.classList.toggle("red", pct >= 90);
+    warn.textContent = pct >= 90
+      ? "Almost out of relay data: calls that need the relay may stop connecting. Consider voice-only calls or maintenance mode."
+      : "Over 70% of relay data used this cycle.";
   }
 
   // Destructive buttons need a second tap within 3 s (no pop-up dialogs).
@@ -1562,6 +1625,10 @@
     if (confirmTap("end-all")) { renderEndAll(); adminSend({ type: "admin-end-all" }); }
   });
   $("aExit").addEventListener("click", () => closeAdmin(true));
+  $("rRefresh").addEventListener("click", () => {
+    adminSend({ type: "admin-refresh-usage" });
+    flashStatus("Refreshing relay data", 2000);
+  });
 
   // ---------- Haptics ----------
   // Android: navigator.vibrate. iPhone Safari has no vibrate(), but toggling

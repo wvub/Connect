@@ -145,6 +145,13 @@
           <div class="stat"><b id="aUptime">–</b><span>Server up</span></div>
           <div class="stat"><b id="aRelay">–</b><span>Relay</span></div>
         </div>
+        <div class="admin-block relay-meter" id="rMeter">
+          <div class="admin-head"><span class="label">Relay data (Metered)</span><button type="button" class="textlink small" id="rRefresh">Refresh</button></div>
+          <div class="meter-track" aria-hidden="true"><i id="rBar"></i></div>
+          <p class="relay-main" id="rMain">–</p>
+          <p class="admin-note" id="rLive"></p>
+          <p class="admin-note" id="rWarn" hidden></p>
+        </div>
         <div class="admin-block">
           <div class="admin-head"><span class="label">Live calls</span><span class="admin-note" id="aBlocked"></span></div>
           <ol class="admin-calls" id="aCallList"></ol>

@@ -81,6 +81,13 @@ Set it up in Render → Environment (never in the code: this repository is publi
 - `ADMIN_PIN`: your secret 6-digit number
 - Optional: `MAINTENANCE=1` and `MAINTENANCE_MESSAGE` to start in maintenance mode
 
+**Relay data meter** (in the admin panel): this billing cycle's Metered usage with a bar that
+turns amber at 70% and red at 90%, who is using the relay right now and how fast, and a
+DIRECT/RELAY label on each call. For the billing-cycle total, add in Render:
+
+- `METERED_APP`: your Metered app name (the part before `.metered.live`, e.g. `connectcalls`)
+- `METERED_SECRET_KEY`: your Metered secret key (keep it private; it never reaches the app)
+
 A wrong attempt looks exactly like a wrong call code; after 5 wrong tries an address is blocked
 for 15 minutes. Nothing is stored, and calls stay end-to-end encrypted: the panel knows who is in
 which call, never what they say or show.
