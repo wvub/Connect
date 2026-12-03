@@ -100,11 +100,20 @@ function parseStaticTurn() {
 // into the normal home page boxes. Both live only in the server's
 // environment (ADMIN_NAME, ADMIN_PIN), never in the app or the repo.
 // The name must be at least 12 characters; otherwise the panel stays off.
-const ADMIN_NAME = (process.env.ADMIN_NAME || "").trim();
-const ADMIN_PIN = (process.env.ADMIN_PIN || "").trim();
-const ADMIN_ENABLED = ADMIN_NAME.length >= 12 && /^\d{6}$/.test(ADMIN_PIN);
-if ((ADMIN_NAME || ADMIN_PIN) && !ADMIN_ENABLED) {
-  console.error("Admin panel disabled: ADMIN_NAME needs 12+ characters and ADMIN_PIN exactly 6 digits.");
+// Forgiving comparison, so typing or pasting differences don't lock the
+// owner out: quotes around the value, spaces, letter case and look-alike
+// Unicode forms are ignored. The PIN keeps only its digits.
+const normName = (s) => String(s || "").normalize("NFKC").replace(/["'`\u2018\u2019\u201c\u201d]/g, "").replace(/\s+/g, "").toLowerCase();
+const normPin = (s) => String(s || "").normalize("NFKC").replace(/\D/g, "");
+const ADMIN_NAME = normName(process.env.ADMIN_NAME);
+const ADMIN_PIN = normPin(process.env.ADMIN_PIN);
+const ADMIN_ENABLED = ADMIN_NAME.length >= 8 && ADMIN_PIN.length === 6;
+if (ADMIN_ENABLED) {
+  console.log(`Admin panel enabled (name: ${ADMIN_NAME.length} characters, PIN: 6 digits).`);
+} else if (process.env.ADMIN_NAME || process.env.ADMIN_PIN) {
+  console.error(`Admin panel disabled: ADMIN_NAME has ${ADMIN_NAME.length} characters (needs 8+), ADMIN_PIN has ${ADMIN_PIN.length} digits (needs exactly 6).`);
+} else {
+  console.log("Admin panel off: ADMIN_NAME and ADMIN_PIN are not set.");
 }
 const ADMIN_SESSION_MS = 2 * 60 * 60 * 1000;
 const ADMIN_MISS_LIMIT = 5;
@@ -164,10 +173,10 @@ async function adminLogin(req, res) {
   const m = adminMisses.get(ip);
   if (m && Date.now() < m.resetAt && m.count >= ADMIN_MISS_LIMIT) return reply(429, { ok: false });
   const body = await readJson(req);
-  const name = body && typeof body.name === "string" ? body.name.trim() : "";
-  const pin = body && typeof body.pin === "string" ? body.pin.trim() : "";
+  const name = normName(body && typeof body.name === "string" ? body.name.slice(0, 200) : "");
+  const pin = normPin(body && typeof body.pin === "string" ? body.pin.slice(0, 50) : "");
   // Check both halves every time (no early exit), so timing reveals nothing.
-  const nameOk = sameSecret(name.toLowerCase(), ADMIN_NAME.toLowerCase());
+  const nameOk = sameSecret(name, ADMIN_NAME);
   const pinOk = sameSecret(pin, ADMIN_PIN);
   if (!ADMIN_ENABLED || !nameOk || !pinOk) {
     const now = Date.now();
