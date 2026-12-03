@@ -44,7 +44,7 @@
       <div class="lcd-frame">
         <div class="lcd" role="status" aria-live="polite">
           <div class="lcd-row small">
-            <span>CH <span id="channel">--</span></span>
+            <span id="channel">CH --</span>
             <span class="meter" id="meter">
               <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
               <span id="route">P2P ENC</span>
@@ -59,6 +59,10 @@
 
       <section id="lobby" class="lobby">
         <div class="grille" aria-hidden="true"></div>
+        <div class="name-field">
+          <label for="nameInput" class="label">Your name</label>
+          <input id="nameInput" maxlength="20" autocomplete="nickname" autocapitalize="words" spellcheck="false" placeholder="Leave empty to be Cookie">
+        </div>
         <div class="stack">
           <button id="videoCallBtn" class="cta primary"><svg><use href="#i-cam"/></svg><span class="lbl">Start video call</span></button>
           <button id="voiceCallBtn" class="cta"><svg><use href="#i-phone"/></svg><span class="lbl">Start voice call</span></button>
@@ -74,18 +78,33 @@
       </section>
 
       <section id="call" class="call" hidden>
-        <div class="porthole" id="stage">
-          <div class="lens">
-            <video id="remoteVideo" autoplay playsinline muted hidden></video>
-            <div class="grille round" id="placeholder" aria-hidden="true"></div>
-            <div class="glare" aria-hidden="true"></div>
+        <div class="binos" id="stage">
+          <div class="bino-bar" aria-hidden="true"></div>
+          <div class="seat" id="seatL">
+            <div class="bino-lens">
+              <video autoplay playsinline muted hidden></video>
+              <div class="grille round" aria-hidden="true"></div>
+              <div class="glare" aria-hidden="true"></div>
+            </div>
+            <span class="tag"><i></i><span class="nm">Free seat</span><svg class="mic" hidden><use href="#i-mic-off"/></svg></span>
           </div>
-          <span class="live" id="liveTag" hidden>LIVE</span>
-          <video id="localVideo" class="bubble" autoplay playsinline muted hidden></video>
+          <div class="seat" id="seatR">
+            <div class="bino-lens">
+              <video autoplay playsinline muted hidden></video>
+              <div class="grille round" aria-hidden="true"></div>
+              <div class="glare" aria-hidden="true"></div>
+            </div>
+            <span class="tag"><i></i><span class="nm">Free seat</span><svg class="mic" hidden><use href="#i-mic-off"/></svg></span>
+          </div>
+          <div class="hub" id="hub">
+            <video id="localVideo" autoplay playsinline muted hidden></video>
+            <span class="hub-initial" id="hubInitial" aria-hidden="true"></span>
+          </div>
+          <span class="tag you-tag"><i></i>YOU</span>
         </div>
 
         <div class="share" id="share">
-          <span class="label">Tell Biscuit this code</span>
+          <span class="label">Share this code (up to 2 more people can join)</span>
           <div class="row">
             <output id="callCode" class="call-code" aria-label="Call code"></output>
             <button id="copyBtn" type="button" class="pill"><svg><use href="#i-copy"/></svg><span class="lbl">Copy</span></button>
@@ -114,11 +133,11 @@
   <section id="chatSheet" class="sheet" role="dialog" aria-modal="false" aria-labelledby="chatTitle" hidden>
     <div class="sheet-inner">
       <header class="sheet-head">
-        <h2 id="chatTitle">Chat with <span id="chatPeer">Biscuit</span></h2>
+        <h2 id="chatTitle">Chat</h2>
         <button id="chatClose" type="button" class="icon-btn" aria-label="Close chat"><svg><use href="#i-close"/></svg></button>
       </header>
       <div class="chat-screen">
-        <p class="chat-empty" id="chatEmpty">Messages go straight to the other phone, encrypted. Nothing is stored.</p>
+        <p class="chat-empty" id="chatEmpty">Messages go straight to the other phones, encrypted. Nothing is stored.</p>
         <ol class="chat-log" id="chatLog" aria-live="polite"></ol>
         <p class="typing" id="typing" hidden></p>
       </div>
@@ -137,7 +156,7 @@
   <!-- iPhone haptics: Safari gives a tap vibration when a switch toggles. -->
   <label class="sr-only" id="hapticLabel" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
 
-  <audio id="remoteAudio" autoplay playsinline></audio>
+  <div id="audios" hidden></div>
   <script src="app.js"></script>
 </body>
 </html>
