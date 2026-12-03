@@ -15,8 +15,11 @@ npm start
 ```
 
 1. Click **Start video call** (or **Start voice call**) and allow microphone and camera access.
-2. Send the link to the other person (Biscuit). They open it and tap **Join with video**
-   or **Join with voice**.
+   The radio shows a 6-character call code, like **K7P-4QX**.
+2. Tell the other person (Biscuit) the code. They open the home page, type the code into the
+   **Link or room code** box (any case, spaces or dashes are fine) and tap **Join**.
+   Codes never contain 0, O, 1 or I, so they're easy to read out. After 10 wrong codes in
+   10 minutes, a visitor has to wait before trying again.
 3. Tap **Chat** to send messages. They go straight to the other phone over the call's
    encrypted connection, never through the server, and aren't stored. New messages flash on
    the radio's screen with an unread badge, and you'll see when the other person is typing.

@@ -66,12 +66,11 @@
         <form id="joinForm" class="join">
           <label for="roomInput" class="label">Have a link from Cookie? Paste it here</label>
           <div class="row">
-            <input id="roomInput" placeholder="Link or room code" autocomplete="off" maxlength="200" required>
+            <input id="roomInput" placeholder="Link or room code" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="200" required>
             <button type="submit" class="pill">Join</button>
           </div>
           <label class="check"><input type="checkbox" id="joinCamera" checked> Join with camera on</label>
         </form>
-        <button id="newCallBtn" type="button" class="textlink" hidden>Start a new call instead</button>
       </section>
 
       <section id="call" class="call" hidden>
@@ -86,9 +85,9 @@
         </div>
 
         <div class="share" id="share">
-          <label for="linkInput" class="label">Send this link to Biscuit</label>
+          <span class="label">Tell Biscuit this code</span>
           <div class="row">
-            <input id="linkInput" readonly>
+            <output id="callCode" class="call-code" aria-label="Call code">------</output>
             <button id="copyBtn" type="button" class="pill"><svg><use href="#i-copy"/></svg><span class="lbl">Copy</span></button>
           </div>
         </div>
