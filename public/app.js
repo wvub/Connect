@@ -819,6 +819,12 @@
         leave();
         applyMaintenance(true, msg.message);
         break;
+      case "ended-maintenance":
+        buzz([200, 100, 200]);
+        leave();
+        applyMaintenance(true, msg.message);
+        setStatus("Call ended · maintenance", "wait");
+        break;
       case "code-taken":
         // Someone already uses this code (very rare): pick another one.
         roomId = newCode();
@@ -1458,6 +1464,14 @@
     const msgBox = $("aMaintMsg");
     if (document.activeElement !== msgBox && st.maintenance) msgBox.value = st.maintenanceMessage || "";
     $("aEndAll").disabled = st.calls.length === 0;
+    // The choice only matters when turning maintenance on.
+    $("aMaintChoice").hidden = st.maintenance;
+    const endNow = !st.maintenance && document.querySelector('input[name="maintMode"]:checked').value === "end";
+    $("aMaintNote").textContent = st.maintenance
+      ? (st.calls.length ? "Maintenance is on. End the running calls whenever you're ready: End call on a call, or End all calls." : "Maintenance is on: no new calls can start or be joined.")
+      : endNow
+        ? "Every call ends now and everyone goes to the home page, which shows your message."
+        : "No new calls can start or be joined. Running calls keep going until you end them below.";
     setStatus(`${st.calls.length} call${st.calls.length === 1 ? "" : "s"} · ${st.online} online${st.maintenance ? " · maintenance" : ""}`, st.maintenance ? "wait" : "on");
     $("aEmpty").hidden = st.calls.length > 0;
     const list = $("aCallList");
@@ -1533,8 +1547,16 @@
     $("aText").value = "";
     flashStatus("Announcement sent", 2500);
   });
+  for (const r of document.querySelectorAll('input[name="maintMode"]')) r.addEventListener("change", renderAdmin);
   $("aMaint").addEventListener("click", () => {
-    adminSend({ type: "admin-maintenance", on: !(adminState && adminState.maintenance), message: $("aMaintMsg").value.trim() });
+    const turningOn = !(adminState && adminState.maintenance);
+    const endCalls = turningOn && document.querySelector('input[name="maintMode"]:checked').value === "end";
+    // Ending every call needs a second tap, like the other destructive buttons.
+    if (endCalls && adminState && adminState.calls.length && !confirmTap("maint-end")) {
+      $("aMaint").textContent = "Tap again: end all calls + maintenance";
+      return;
+    }
+    adminSend({ type: "admin-maintenance", on: turningOn, endCalls, message: $("aMaintMsg").value.trim() });
   });
   $("aEndAll").addEventListener("click", () => {
     if (confirmTap("end-all")) { renderEndAll(); adminSend({ type: "admin-end-all" }); }
