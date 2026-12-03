@@ -160,8 +160,13 @@
         <div class="admin-block maint">
           <label class="label" for="aMaintMsg">Maintenance mode</label>
           <input id="aMaintMsg" maxlength="120" placeholder="Message, e.g. Back in 10 min">
+          <fieldset class="maint-choice" id="aMaintChoice">
+            <legend class="sr-only">When maintenance starts</legend>
+            <label><input type="radio" name="maintMode" value="finish" checked> Keep calls going (I'll end them)</label>
+            <label><input type="radio" name="maintMode" value="end"> End all calls now</label>
+          </fieldset>
           <button id="aMaint" class="cta" type="button" aria-pressed="false">Turn on maintenance mode</button>
-          <p class="admin-note">No new calls can start or be joined. Calls already running can finish.</p>
+          <p class="admin-note" id="aMaintNote">No new calls can start or be joined. Running calls keep going until you end them below.</p>
         </div>
         <button id="aEndAll" class="admin-end wide" type="button">End all calls</button>
         <button id="aExit" class="textlink" type="button">Exit admin panel</button>

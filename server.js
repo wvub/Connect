@@ -439,7 +439,14 @@ function handleAdmin(ws, msg) {
     const note = maintenance.on
       ? `Maintenance mode is on: no new calls for now${maintenance.message ? ". " + maintenance.message : "."}`
       : "Maintenance is over: calls are open again.";
-    for (const room of rooms.values()) for (const p of room) send(p, { type: "announce", text: note });
+    if (maintenance.on && msg.endCalls) {
+      // "End all calls now": everyone goes to the home page, which shows maintenance.
+      const ppl = [...rooms.values()].flatMap((room) => [...room]);
+      for (const p of ppl) send(p, { type: "ended-maintenance", message: maintenance.message });
+      for (const p of ppl) leave(p);
+    } else {
+      for (const room of rooms.values()) for (const p of room) send(p, { type: "announce", text: note });
+    }
   } else if (msg.type === "admin-end-all") {
     const ppl = [...rooms.values()].flatMap((room) => [...room]);
     for (const p of ppl) send(p, { type: "ended-by-admin" });

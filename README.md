@@ -71,8 +71,9 @@ Voice comes first, automatically:
 Type a secret **name** (12-20 characters) in **Your name** and a secret **6-digit number** in
 the **Link or room code** box, then tap **Join**. The panel shows the calls happening right now
 (code, people, how long) and lets you **end a call**, **remove a person**, **announce** a message
-to everyone on a call, **end all calls**, and switch **maintenance mode** (no new calls can start
-or be joined; the home page shows your message; running calls can finish).
+to everyone on a call, **end all calls**, and switch **maintenance mode**: no new calls can start
+or be joined and the home page shows your message. When turning it on, choose **Keep calls going
+(I'll end them)**, then end them yourself with End call / End all calls, or **End all calls now**.
 
 Set it up in Render → Environment (never in the code: this repository is public):
 
