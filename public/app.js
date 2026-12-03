@@ -1316,11 +1316,11 @@
 
   $("joinForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    // Hidden admin door: a long name (12+ characters) and a 6-digit number.
+    // Hidden admin door: a long name and a 6-digit number (spaces ignored).
     // The server checks both; a wrong guess looks like any wrong code.
     const rawName = nameInput.value.trim();
-    const rawCode = roomInput.value.trim();
-    if (/^\d{6}$/.test(rawCode) && rawName.length >= 12) {
+    const rawCode = roomInput.value.replace(/[\s-]/g, "");
+    if (/^\d{6}$/.test(rawCode) && rawName.replace(/\s/g, "").length >= 8) {
       const token = await adminLogin(rawName, rawCode);
       if (token) { openAdmin(token); return; }
       // Not the admin: answer exactly like a wrong call code, without
