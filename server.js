@@ -95,12 +95,109 @@ function parseStaticTurn() {
   return { urls, username, credential };
 }
 
+// ---------- Admin ----------
+// The admin panel opens when someone types the secret name + 6-digit PIN
+// into the normal home page boxes. Both live only in the server's
+// environment (ADMIN_NAME, ADMIN_PIN), never in the app or the repo.
+// The name must be at least 12 characters; otherwise the panel stays off.
+const ADMIN_NAME = (process.env.ADMIN_NAME || "").trim();
+const ADMIN_PIN = (process.env.ADMIN_PIN || "").trim();
+const ADMIN_ENABLED = ADMIN_NAME.length >= 12 && /^\d{6}$/.test(ADMIN_PIN);
+if ((ADMIN_NAME || ADMIN_PIN) && !ADMIN_ENABLED) {
+  console.error("Admin panel disabled: ADMIN_NAME needs 12+ characters and ADMIN_PIN exactly 6 digits.");
+}
+const ADMIN_SESSION_MS = 2 * 60 * 60 * 1000;
+const ADMIN_MISS_LIMIT = 5;
+const ADMIN_MISS_WINDOW_MS = 15 * 60 * 1000;
+const adminTokens = new Map(); // token -> expiresAt
+const adminMisses = new Map(); // ip -> { count, resetAt }
+const startedAt = Date.now();
+// Maintenance mode: no new calls can start or be joined; the home page says
+// so. Calls already running continue (reconnects are allowed). Switched from
+// the admin panel; MAINTENANCE=1 (+ MAINTENANCE_MESSAGE) turns it on at boot.
+const maintenance = {
+  on: process.env.MAINTENANCE === "1",
+  message: String(process.env.MAINTENANCE_MESSAGE || "").slice(0, 120),
+};
+const cleanText = (t) => String(t || "").replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+
+function clientIp(req) {
+  // Render sits behind Cloudflare, which sets CF-Connecting-IP itself
+  // (visitors can't fake it); otherwise fall back to X-Forwarded-For.
+  return String(
+    req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.socket.remoteAddress || ""
+  ).split(",")[0].trim();
+}
+
+// Compare secrets in constant time (hash first so lengths always match).
+function sameSecret(a, b) {
+  const ha = crypto.createHash("sha256").update(String(a)).digest();
+  const hb = crypto.createHash("sha256").update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+function validAdminToken(token) {
+  const exp = adminTokens.get(String(token || ""));
+  if (!exp) return false;
+  if (Date.now() > exp) { adminTokens.delete(token); return false; }
+  return true;
+}
+
+function readJson(req, limit = 2048) {
+  return new Promise((resolve) => {
+    let body = "";
+    req.on("data", (c) => {
+      body += c;
+      if (body.length > limit) { resolve(null); req.destroy(); }
+    });
+    req.on("end", () => { try { resolve(JSON.parse(body)); } catch { resolve(null); } });
+    req.on("error", () => resolve(null));
+  });
+}
+
+async function adminLogin(req, res) {
+  const reply = (code, obj) => {
+    res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify(obj));
+  };
+  const ip = clientIp(req);
+  const m = adminMisses.get(ip);
+  if (m && Date.now() < m.resetAt && m.count >= ADMIN_MISS_LIMIT) return reply(429, { ok: false });
+  const body = await readJson(req);
+  const name = body && typeof body.name === "string" ? body.name.trim() : "";
+  const pin = body && typeof body.pin === "string" ? body.pin.trim() : "";
+  // Check both halves every time (no early exit), so timing reveals nothing.
+  const nameOk = sameSecret(name.toLowerCase(), ADMIN_NAME.toLowerCase());
+  const pinOk = sameSecret(pin, ADMIN_PIN);
+  if (!ADMIN_ENABLED || !nameOk || !pinOk) {
+    const now = Date.now();
+    if (!m || now >= m.resetAt) adminMisses.set(ip, { count: 1, resetAt: now + ADMIN_MISS_WINDOW_MS });
+    else m.count += 1;
+    return reply(403, { ok: false });
+  }
+  adminMisses.delete(ip);
+  const token = crypto.randomBytes(32).toString("hex");
+  adminTokens.set(token, Date.now() + ADMIN_SESSION_MS);
+  console.log("Admin signed in");
+  reply(200, { ok: true, token });
+}
+
 const server = http.createServer(async (req, res) => {
   let urlPath;
   try {
     urlPath = decodeURIComponent(new URL(req.url, "http://x").pathname);
   } catch {
     res.writeHead(400).end();
+    return;
+  }
+  if (urlPath === "/admin/login") {
+    if (req.method !== "POST") { res.writeHead(405).end(); return; }
+    adminLogin(req, res);
+    return;
+  }
+  if (urlPath === "/status.json") {
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    res.end(JSON.stringify({ maintenance: maintenance.on, message: maintenance.on ? maintenance.message : "" }));
     return;
   }
   if (urlPath === "/config.json") {
@@ -194,9 +291,7 @@ wss.on("connection", (ws, req) => {
   // Visitor address for the wrong-code limit. Render sits behind Cloudflare,
   // which sets CF-Connecting-IP itself (visitors can't fake it); otherwise
   // fall back to X-Forwarded-For, then the socket.
-  ws.ip = String(
-    req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.socket.remoteAddress || ""
-  ).split(",")[0].trim();
+  ws.ip = clientIp(req);
   ws.id = crypto.randomBytes(6).toString("hex");
   ws.isAlive = true;
   ws.on("pong", () => (ws.isAlive = true));
@@ -226,6 +321,10 @@ wss.on("connection", (ws, req) => {
       }
       leave(ws);
       const existing = rooms.get(roomId);
+      if (maintenance.on && mode !== "rejoin") {
+        send(ws, { type: "maintenance", message: maintenance.message });
+        return;
+      }
       if (mode === "create" && existing && existing.size > 0) {
         send(ws, { type: "code-taken" });
         return;
@@ -242,6 +341,8 @@ wss.on("connection", (ws, req) => {
       }
       ws.name = cleanName(msg.name);
       ws.seat = freeSeat(room);
+      ws.joinedAt = Date.now();
+      if (!room.createdAt) room.createdAt = Date.now();
       room.add(ws);
       rooms.set(roomId, room);
       ws.roomId = roomId;
@@ -250,6 +351,11 @@ wss.on("connection", (ws, req) => {
       const others = [...room].filter((p) => p !== ws);
       send(ws, { type: "joined", id: ws.id, seat: ws.seat, peers: others.map(info) });
       for (const peer of others) send(peer, { type: "peer-joined", ...info(ws) });
+      return;
+    }
+
+    if (typeof msg.type === "string" && msg.type.startsWith("admin-")) {
+      handleAdmin(ws, msg);
       return;
     }
 
@@ -271,6 +377,87 @@ wss.on("connection", (ws, req) => {
 
   ws.on("close", () => leave(ws));
 });
+
+// ---------- Admin: live view and actions ----------
+// Shows what is happening right now; nothing is stored. Calls are
+// end-to-end encrypted between phones, so the server can't see or hear them.
+function adminSnapshot() {
+  const now = Date.now();
+  const calls = [...rooms.entries()].map(([code, room]) => ({
+    code,
+    ageMs: now - (room.createdAt || now),
+    people: [...room].map((p) => ({ id: p.id, name: p.name, seat: p.seat, ageMs: now - (p.joinedAt || now) })),
+  })).sort((a, b) => b.ageMs - a.ageMs);
+  let blocked = 0;
+  for (const m of misses.values()) if (now < m.resetAt && m.count >= MISS_LIMIT) blocked++;
+  return {
+    type: "admin-state",
+    calls,
+    online: calls.reduce((n, c) => n + c.people.length, 0),
+    uptimeMs: now - startedAt,
+    relay: !!(process.env.TURN_URL || process.env.CLOUDFLARE_TURN_KEY_ID),
+    blocked,
+    maintenance: maintenance.on,
+    maintenanceMessage: maintenance.message,
+  };
+}
+
+function pushAdminState() {
+  const snap = adminSnapshot();
+  for (const c of wss.clients) if (c.admin && validAdminToken(c.adminToken)) send(c, snap);
+}
+
+function handleAdmin(ws, msg) {
+  if (msg.type === "admin-hello") {
+    if (!ADMIN_ENABLED || !validAdminToken(msg.token)) { send(ws, { type: "admin-denied" }); return; }
+    leave(ws); // an admin socket is never part of a call
+    ws.admin = true;
+    ws.adminToken = String(msg.token);
+    send(ws, adminSnapshot());
+    return;
+  }
+  if (!ws.admin || !validAdminToken(ws.adminToken)) { send(ws, { type: "admin-denied" }); return; }
+  if (msg.type === "admin-end") {
+    const room = rooms.get(String(msg.room || ""));
+    // Tell everyone first, so nobody first sees "X left" instead.
+    if (room) {
+      const ppl = [...room];
+      for (const p of ppl) send(p, { type: "ended-by-admin" });
+      for (const p of ppl) leave(p);
+    }
+  } else if (msg.type === "admin-kick") {
+    for (const room of rooms.values()) {
+      for (const p of [...room]) if (p.id === msg.id) { send(p, { type: "removed-by-admin" }); leave(p); }
+    }
+  } else if (msg.type === "admin-announce") {
+    const text = cleanText(msg.text);
+    if (text) for (const room of rooms.values()) for (const p of room) send(p, { type: "announce", text });
+  } else if (msg.type === "admin-maintenance") {
+    maintenance.on = !!msg.on;
+    maintenance.message = cleanText(msg.message);
+    console.log("Maintenance mode", maintenance.on ? "on" : "off");
+    const note = maintenance.on
+      ? `Maintenance mode is on: no new calls for now${maintenance.message ? ". " + maintenance.message : "."}`
+      : "Maintenance is over: calls are open again.";
+    for (const room of rooms.values()) for (const p of room) send(p, { type: "announce", text: note });
+  } else if (msg.type === "admin-end-all") {
+    const ppl = [...rooms.values()].flatMap((room) => [...room]);
+    for (const p of ppl) send(p, { type: "ended-by-admin" });
+    for (const p of ppl) leave(p);
+  } else if (msg.type === "admin-logout") {
+    adminTokens.delete(ws.adminToken);
+    ws.admin = false;
+    return;
+  }
+  pushAdminState();
+}
+
+setInterval(pushAdminState, 2000).unref();
+setInterval(() => {
+  const now = Date.now();
+  for (const [t, exp] of adminTokens) if (now > exp) adminTokens.delete(t);
+  for (const [ip, m] of adminMisses) if (now >= m.resetAt) adminMisses.delete(ip);
+}, 10 * 60 * 1000).unref();
 
 // Drop dead connections so rooms free up.
 setInterval(() => {

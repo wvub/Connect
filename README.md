@@ -66,6 +66,24 @@ Voice comes first, automatically:
 - iPhone (iOS 18+): a haptic tap when you press End call or Ear mode. Apple only allows web
   pages to vibrate during a touch, so an iPhone can't buzz when the *other* person hangs up.
 
+## Admin panel (hidden)
+
+Type a secret **name** (12-20 characters) in **Your name** and a secret **6-digit number** in
+the **Link or room code** box, then tap **Join**. The panel shows the calls happening right now
+(code, people, how long) and lets you **end a call**, **remove a person**, **announce** a message
+to everyone on a call, **end all calls**, and switch **maintenance mode** (no new calls can start
+or be joined; the home page shows your message; running calls can finish).
+
+Set it up in Render → Environment (never in the code: this repository is public):
+
+- `ADMIN_NAME`: your secret name, 12-20 characters (not case-sensitive)
+- `ADMIN_PIN`: your secret 6-digit number
+- Optional: `MAINTENANCE=1` and `MAINTENANCE_MESSAGE` to start in maintenance mode
+
+A wrong attempt looks exactly like a wrong call code; after 5 wrong tries an address is blocked
+for 15 minutes. Nothing is stored, and calls stay end-to-end encrypted: the panel knows who is in
+which call, never what they say or show.
+
 ## Put it online (free, about 2 minutes)
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/wvub/Connect)
