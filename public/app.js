@@ -47,6 +47,13 @@
   const hub = $("hub");
   const hubInitial = $("hubInitial");
   const seatEls = [$("seatL"), $("seatR")];
+  const stage = $("stage");
+  const solo = $("solo");
+  const soloVideo = $("soloVideo");
+  const soloGrille = $("soloGrille");
+  const liveTag = $("liveTag");
+  const soloMuted = $("soloMuted");
+  const localBubble = $("localBubble");
 
   let ws = null;
   let micTrack = null;
@@ -67,6 +74,7 @@
   let outputs = [];
   let outputIndex = -1;
   let hintTimer = null;
+  let hadCompany = false; // someone connected during this call: when all leave, the call ends
 
   // id -> person in the call (see addPeer for the fields)
   const peers = new Map();
@@ -166,9 +174,27 @@
     else peerNameEl.textContent = "Waiting";
   }
 
-  // The binoculars: up to two other people in the lenses, you in the hub.
+  // Two people: the original single porthole with your bubble on its rim.
+  // Three people: binoculars, the other two in the lenses, you in the hub.
   function renderStage() {
     const list = people();
+    const group = list.length >= 2;
+    stage.hidden = !group;
+    solo.hidden = group;
+    if (!group) {
+      const p = list[0];
+      const showVideo = !!p && p.connected && p.videoOn;
+      if (showVideo && soloVideo.srcObject !== p.videoStream) soloVideo.srcObject = p.videoStream;
+      if (!showVideo && soloVideo.srcObject) soloVideo.srcObject = null;
+      soloVideo.hidden = !showVideo;
+      soloGrille.hidden = showVideo;
+      liveTag.hidden = !showVideo;
+      soloMuted.hidden = !p || !p.remoteMuted;
+      solo.style.setProperty("--c", p ? colorOf(p.seat) : "#fff");
+      solo.classList.toggle("talking", !!p && p.talking);
+      soloGrille.classList.toggle("talking", !!p && p.connected && !showVideo);
+      if (showVideo) soloVideo.play().catch(() => {});
+    }
     seatEls.forEach((el, i) => {
       const p = list[i];
       const video = el.querySelector("video");
@@ -224,9 +250,12 @@
   }
 
   function updateLocalView() {
-    localVideo.hidden = !camTrack;
-    localVideo.srcObject = camTrack ? new MediaStream([camTrack]) : null;
-    localVideo.classList.toggle("mirror", facingMode === "user");
+    const stream = camTrack ? new MediaStream([camTrack]) : null;
+    for (const v of [localVideo, localBubble]) {
+      v.hidden = !camTrack;
+      v.srcObject = stream;
+      v.classList.toggle("mirror", facingMode === "user");
+    }
     hubInitial.hidden = !!camTrack;
     setKey(cameraBtn, camTrack ? "Camera" : "Camera off", camTrack ? "i-cam" : "i-cam-off", !camTrack);
     flipBtn.hidden = !camTrack || !hasMultipleCameras;
@@ -742,6 +771,13 @@
         if (!gone) break; // already handled (both messages can arrive)
         buzz([200, 100, 200]);
         removePeer(gone);
+        if (!peers.size && hadCompany) {
+          // Everyone else has gone: the call is over, back to the home page.
+          leave();
+          peerNameEl.textContent = "Call ended";
+          setStatus(`${nameOf(gone)} ended the call`);
+          break;
+        }
         flashStatus(`${nameOf(gone)} left`, 3000);
         if (!peers.size) exitEarMode();
         break;
@@ -911,6 +947,7 @@
           clearTimeout(p.restartTimer);
           p.connected = true;
           p.cantConnect = false;
+          hadCompany = true;
           if (!p.everConnected) {
             p.everConnected = true;
             if (!callStart) buzz(40);
@@ -1171,6 +1208,7 @@
 
     myName = cleanName(nameInput.value);
     joinMode = mode;
+    hadCompany = false;
     leaving = false;
     weakHintShown = false;
     ensureAudioCtx(); // inside the tap, so iPhone allows it
@@ -1213,6 +1251,9 @@
   }
 
   function leave() {
+    clearTimeout(flashTimer);
+    flashTimer = null;
+    callCodeEl.textContent = "";
     exitEarMode();
     releaseAwake();
     leaving = true;
