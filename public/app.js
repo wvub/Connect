@@ -25,15 +25,14 @@
   const placeholder = $("placeholder");
   const liveTag = $("liveTag");
   const share = $("share");
-  const linkInput = $("linkInput");
+  const callCodeEl = $("callCode");
   const muteBtn = $("muteBtn");
   const cameraBtn = $("cameraBtn");
   const flipBtn = $("flipBtn");
   const speakerBtn = $("speakerBtn");
   const videoCallBtn = $("videoCallBtn");
   const voiceCallBtn = $("voiceCallBtn");
-  const joinForm = $("joinForm");
-  const newCallBtn = $("newCallBtn");
+  const roomInput = $("roomInput");
   const playBtn = $("playBtn");
   const remoteAudio = $("remoteAudio");
   const remoteVideo = $("remoteVideo");
@@ -58,7 +57,7 @@
   let connectTimer = null;
   let callStart = 0;
   let leaving = false;
-  let linkRoom = new URLSearchParams(location.search).get("room");
+  let joinMode = "create"; // how the next signaling connect joins: create | join | rejoin
   let soundOn = true;
   let outputs = [];
   let outputIndex = 0;
@@ -123,28 +122,19 @@
     callView.hidden = false;
     channelEl.textContent = channelFor(roomId);
     peerNameEl.textContent = peerName();
-    linkInput.value = `${location.origin}${location.pathname}?room=${roomId}`;
+    callCodeEl.textContent = formatCode(roomId);
   }
 
-  // Opened from Cookie's link, the big buttons join that call as Biscuit.
-  // Otherwise they start a new call as Cookie.
   function setLobbyMode() {
-    const joining = !!linkRoom;
-    setKey(videoCallBtn, joining ? "Join with video" : "Start video call");
-    setKey(voiceCallBtn, joining ? "Join with voice" : "Start voice call");
-    joinForm.hidden = joining;
-    newCallBtn.hidden = !joining;
-    channelEl.textContent = joining ? channelFor(linkRoom) : "--";
-    peerNameEl.textContent = joining ? "HI BISCUIT" : "READY";
-    setStatus(joining ? `${CALLER} is calling` : "Pick a call", joining ? "wait" : "");
+    channelEl.textContent = "--";
+    peerNameEl.textContent = "READY";
+    setStatus("Pick a call");
   }
 
   function showLobby() {
     callView.hidden = true;
     lobby.hidden = false;
-    linkRoom = null;
     setHint("");
-    history.replaceState(null, "", location.pathname);
     setLobbyMode();
   }
 
@@ -182,9 +172,19 @@
     timerEl.textContent = "00:00";
   }
 
-  function randomRoom() {
-    const bytes = crypto.getRandomValues(new Uint8Array(9));
-    return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_");
+  // Call codes: 6 characters from an alphabet without look-alikes
+  // (no 0/O, 1/I), easy to read out loud or type. Shown as ABC-123.
+  const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  function newCode() {
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+  }
+  function cleanCode(text) {
+    return String(text).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  }
+  const CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
+  function formatCode(code) {
+    return code.length > 3 ? code.slice(0, 3) + "-" + code.slice(3) : code;
   }
 
   function waitingForPeer() {
@@ -569,7 +569,7 @@
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     ws = new WebSocket(`${proto}//${location.host}`);
 
-    ws.onopen = () => signal({ type: "join", room: roomId });
+    ws.onopen = () => signal({ type: "join", room: roomId, mode: joinMode });
 
     ws.onmessage = async ({ data }) => {
       let msg;
@@ -595,6 +595,7 @@
   async function handleSignal(msg) {
     switch (msg.type) {
       case "joined":
+        joinMode = "rejoin";
         closePeerConnection();
         polite = msg.polite;
         if (msg.peers > 0) {
@@ -634,6 +635,26 @@
         leave();
         setStatus("Channel busy", "err");
         setHint("This call already has two people in it.");
+        break;
+      case "no-room": {
+        const code = roomId;
+        leave();
+        setStatus("Wrong code", "err");
+        setHint(`No call found with code ${formatCode(code)}. Check the code with ${CALLER} and try again.`);
+        roomInput.value = formatCode(code);
+        roomInput.focus();
+        break;
+      }
+      case "too-many":
+        leave();
+        setStatus("Too many tries", "err");
+        setHint("Too many wrong codes. Wait 10 minutes and try again.");
+        break;
+      case "code-taken":
+        // Someone already uses this code (very rare): pick another one.
+        roomId = newCode();
+        showCall();
+        signal({ type: "join", room: roomId, mode: "create" });
         break;
     }
   }
@@ -955,7 +976,7 @@
   });
 
   // ---------- Call lifecycle ----------
-  async function start(room, withVideo, name) {
+  async function start(room, withVideo, name, mode) {
     if (!navigator.mediaDevices || !window.RTCPeerConnection) {
       setStatus("Not supported", "err");
       setHint("This browser can't make calls. Use an up-to-date Chrome, Firefox, Safari or Edge.");
@@ -968,6 +989,7 @@
 
     roomId = room;
     myName = name;
+    joinMode = mode;
     leaving = false;
     setStatus("Mic check", "wait");
     try {
@@ -997,7 +1019,6 @@
       }
     } catch { /* keep default STUN */ }
 
-    history.replaceState(null, "", `?room=${roomId}`);
     showCall();
     updateLocalView();
     setStatus("Tuning in", "wait");
@@ -1031,31 +1052,37 @@
   }
 
   // ---------- Events ----------
-  function startFromLobby(withVideo) {
-    if (linkRoom) start(linkRoom, withVideo, JOINER);
-    else start(randomRoom(), withVideo, CALLER);
-  }
-  videoCallBtn.addEventListener("click", () => startFromLobby(true));
-  voiceCallBtn.addEventListener("click", () => startFromLobby(false));
-  newCallBtn.addEventListener("click", () => {
-    linkRoom = null;
-    history.replaceState(null, "", location.pathname);
-    setLobbyMode();
-  });
+  videoCallBtn.addEventListener("click", () => start(newCode(), true, CALLER, "create"));
+  voiceCallBtn.addEventListener("click", () => start(newCode(), false, CALLER, "create"));
 
   $("joinForm").addEventListener("submit", (e) => {
     e.preventDefault();
-    let value = $("roomInput").value.trim();
-    try { value = new URL(value).searchParams.get("room") || value; } catch { /* bare code */ }
-    if (/^[A-Za-z0-9_-]{1,64}$/.test(value)) start(value, $("joinCamera").checked, JOINER);
-    else setStatus("Bad code", "err");
+    // Accepts the code in any style (abc 234, ABC-234) or a pasted link.
+    let text = roomInput.value.trim();
+    try { text = new URL(text).searchParams.get("room") || text; } catch { /* not a link */ }
+    const code = cleanCode(text);
+    if (CODE_RE.test(code)) {
+      setHint("");
+      start(code, $("joinCamera").checked, JOINER, "join");
+    } else if (/[01OI]/.test(code)) {
+      setStatus("Check the code", "err");
+      setHint("Codes never contain 0, O, 1 or I. Check the code with Cookie.");
+    } else {
+      setStatus("Check the code", "err");
+      setHint("A call code has 6 letters and numbers, like ABC-234.");
+    }
   });
 
   $("copyBtn").addEventListener("click", async () => {
+    const text = formatCode(roomId || "");
     try {
-      await navigator.clipboard.writeText(linkInput.value);
+      await navigator.clipboard.writeText(text);
     } catch {
-      linkInput.select();
+      const range = document.createRange();
+      range.selectNodeContents(callCodeEl);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
       document.execCommand("copy");
     }
     setKey($("copyBtn"), "Copied");
@@ -1161,6 +1188,7 @@
     if (micTrack && (micTrack.readyState === "ended" || micTrack.muted)) recoverMic("back to page");
   });
 
-  if (linkRoom && !/^[A-Za-z0-9_-]{1,64}$/.test(linkRoom)) linkRoom = null;
+  // Old links (?room=...) no longer join anything: keep the address clean.
+  if (location.search) history.replaceState(null, "", location.pathname);
   setLobbyMode();
 })();

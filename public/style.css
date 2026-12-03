@@ -129,7 +129,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .row { display: flex; gap: 8px; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
 .check input { width: 18px; height: 18px; accent-color: var(--brown); }
-input#roomInput, input#linkInput {
+input#roomInput {
   flex: 1; height: 48px; padding: 0 14px;
   border: none; border-radius: 14px;
   background: var(--lcd); color: var(--lcd-ink);
@@ -137,6 +137,22 @@ input#roomInput, input#linkInput {
   font: 16px "Share Tech Mono", ui-monospace, monospace;
 }
 input::placeholder { color: var(--lcd-dim); }
+.call-code {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  height: 48px; border-radius: 14px;
+  background: linear-gradient(180deg, #d2e2b0, var(--lcd)); color: var(--lcd-ink);
+  box-shadow: inset 0 2px 5px rgba(0,0,0,.28);
+  font: 28px "Share Tech Mono", ui-monospace, monospace; letter-spacing: 0.16em;
+  user-select: all; -webkit-user-select: all;
+}
+.share { gap: 6px; }
+/* While waiting with the code on screen, nobody is in the porthole yet:
+   make it smaller so the code and End call fit on one phone screen. */
+.call:has(#share:not([hidden])) .porthole { width: min(200px, 56vw, 26vh); }
+@media (max-height: 620px) {
+  .call { gap: 10px; }
+  .call:has(#share:not([hidden])) .porthole { width: 104px; }
+}
 input:focus-visible { outline: 3px solid var(--brown); outline-offset: 2px; }
 .pill {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
