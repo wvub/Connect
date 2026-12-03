@@ -363,6 +363,13 @@ wss.on("connection", (ws, req) => {
       return;
     }
 
+    // Home pages listen for maintenance on/off, so it changes without a refresh.
+    if (msg.type === "watch") {
+      ws.watching = true;
+      send(ws, { type: "maintenance-state", on: maintenance.on, message: maintenance.message });
+      return;
+    }
+
     if (typeof msg.type === "string" && msg.type.startsWith("admin-")) {
       handleAdmin(ws, msg);
       return;
@@ -445,6 +452,9 @@ function handleAdmin(ws, msg) {
     maintenance.on = !!msg.on;
     maintenance.message = cleanText(msg.message);
     console.log("Maintenance mode", maintenance.on ? "on" : "off");
+    for (const c of wss.clients) {
+      if (c.watching) send(c, { type: "maintenance-state", on: maintenance.on, message: maintenance.message });
+    }
     const note = maintenance.on
       ? `Maintenance mode is on: no new calls for now${maintenance.message ? ". " + maintenance.message : "."}`
       : "Maintenance is over: calls are open again.";

@@ -250,6 +250,7 @@
     setHint("");
     setLobbyMode();
     checkStatus(); // maintenance may have started meanwhile
+    startWatch();
   }
 
   function updateLocalView() {
@@ -1268,6 +1269,7 @@
 
     roomId = room;
     mySeat = mode === "create" ? 0 : mySeat;
+    stopWatch(); // the call has its own connection
     showCall();
     updateLocalView();
     startTalkWatch();
@@ -1414,6 +1416,7 @@
     lobby.hidden = true;
     callView.hidden = true;
     adminEl.hidden = false;
+    stopWatch();
     setHint("");
     channelEl.textContent = "ADMIN";
     peerNameEl.textContent = "Admin panel";
@@ -1674,7 +1677,37 @@
       if (st.maintenance !== maintenanceOn || st.maintenance) applyMaintenance(!!st.maintenance, st.message || "");
     } catch { /* offline: leave as is */ }
   }
+  // Live: while the home page is open it keeps a small connection to the
+  // server, which says the moment maintenance is switched on or off.
+  // (status.json is a fallback if that connection can't be made.)
+  let watchWs = null;
+  let watchRetry = null;
+  function startWatch() {
+    if (watchWs || lobby.hidden) return;
+    clearTimeout(watchRetry);
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const sock = new WebSocket(`${proto}//${location.host}`);
+    watchWs = sock;
+    sock.onopen = () => sock.send(JSON.stringify({ type: "watch" }));
+    sock.onmessage = ({ data }) => {
+      let msg;
+      try { msg = JSON.parse(data); } catch { return; }
+      if (msg.type === "maintenance-state" && !lobby.hidden && (msg.on !== maintenanceOn || msg.on)) {
+        applyMaintenance(!!msg.on, msg.message || "");
+      }
+    };
+    sock.onclose = () => {
+      if (watchWs === sock) watchWs = null;
+      if (!lobby.hidden) watchRetry = setTimeout(startWatch, 3000);
+    };
+  }
+  function stopWatch() {
+    clearTimeout(watchRetry);
+    if (watchWs) { const s = watchWs; watchWs = null; s.onclose = null; s.close(); }
+  }
+
   checkStatus();
+  startWatch();
   setInterval(checkStatus, 20000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkStatus(); });
 
