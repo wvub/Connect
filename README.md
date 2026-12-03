@@ -21,10 +21,12 @@ npm start
    and tap **Join**. Codes never contain 0, O, 1 or I, so they're easy to read out. After 10
    wrong codes in 10 minutes, a visitor has to wait before trying again.
 
-**Group calls (up to 3 people).** The screen shows *binoculars*: the other two people in the
+**Two people** see the single porthole with their own camera in a bubble on its rim.
+**Group calls (up to 3 people).** When a third person joins, the screen switches to *binoculars*: the other two people in the
 lenses, you in the centre hub. Everyone has a seat colour (orange, blue, green) and a name tag;
 whoever is talking glows and appears on the LCD as **NAME TALKING**; a crossed-out mic shows
-who is muted. Each phone connects directly to each of the others (a mesh), so calls stay
+who is muted. If someone leaves, it switches back to the porthole; when everyone else has
+left, the call ends and you're taken back to the home page. Each phone connects directly to each of the others (a mesh), so calls stay
 peer-to-peer and end-to-end encrypted. Through the relay, a 3-person call uses about twice the
 data of a 2-person call.
 

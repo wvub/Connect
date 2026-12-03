@@ -78,7 +78,20 @@
       </section>
 
       <section id="call" class="call" hidden>
-        <div class="binos" id="stage">
+        <!-- Two people: the original single porthole. -->
+        <div class="porthole" id="solo">
+          <div class="lens">
+            <video id="soloVideo" autoplay playsinline muted hidden></video>
+            <div class="grille round" id="soloGrille" aria-hidden="true"></div>
+            <div class="glare" aria-hidden="true"></div>
+          </div>
+          <span class="live" id="liveTag" hidden>LIVE</span>
+          <span class="live muted-tag" id="soloMuted" hidden>MUTED</span>
+          <video id="localBubble" class="bubble" autoplay playsinline muted hidden></video>
+        </div>
+
+        <!-- Three people: binoculars, the other two in the lenses, you in the hub. -->
+        <div class="binos" id="stage" hidden>
           <div class="bino-bar" aria-hidden="true"></div>
           <div class="seat" id="seatL">
             <div class="bino-lens">
