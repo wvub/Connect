@@ -1,6 +1,6 @@
 # Connect T-2 Xynex
 
-A simple browser-based walkie-talkie for voice and video calls. Just create a 6-character room code, share it with your friends, and connect.
+A simple browser based walkie talkie for voice and video calls. Just create a 6-character room code, share it with your friends, and connect.
 
 - Voice and video calls
 - Real-time chat
